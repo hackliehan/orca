@@ -80,7 +80,7 @@ export function openNamedCodexConnection(
   profile: NonNullable<CodexStructuredLaunch['codexProfile']>
 ): typeof spawnCodexAppServerConnection {
   return async (launch, handlers) => {
-    const lease = reserveProfileConnection(localProfileDirectory(), profile)
+    const lease = reserveProfileConnection(await localProfileDirectory(), profile)
     try {
       const { chat } = await preflightLocalProfile(profile.binding)
       if (launch.command !== chat.command) {

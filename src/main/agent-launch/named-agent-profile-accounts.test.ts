@@ -77,7 +77,7 @@ describe('probeProfileAccount', () => {
           codexHome: '/Users/test/.codex-jose',
           claudeConfigDir: null
         }),
-        spawnCodex: vi.fn().mockResolvedValue({ request, close } as never),
+        spawnCodex: vi.fn().mockResolvedValue({ request, close }),
         initCodex: vi.fn().mockResolvedValue({ codexHome: '/Users/test/.codex-jose' })
       }
     )
@@ -161,7 +161,7 @@ describe('probeProfileAccount', () => {
           codexHome: null,
           claudeConfigDir: null
         }),
-        runCommand: modernRun as never
+        runCommand: modernRun
       }
     )
 
@@ -181,7 +181,7 @@ describe('probeProfileAccount', () => {
       {
         resolveCwd: async () => '/tmp',
         statFile: vi.fn().mockResolvedValue(null),
-        runCommand: legacyRun as never
+        runCommand: legacyRun
       }
     )
     expect(legacyRun.mock.calls[1]?.[0].args).toEqual([
@@ -207,7 +207,7 @@ describe('probeProfileAccount', () => {
       {
         resolveCwd: async () => '/tmp',
         statFile: vi.fn().mockResolvedValue(null),
-        runCommand: proxyFailRun as never
+        runCommand: proxyFailRun
       }
     )
     expect(snap.account.status).toBe('error')
@@ -247,11 +247,11 @@ describe('probeProfileAccount', () => {
             userId: 'u1',
             email: 'grok@example.com',
             teamId: 't1',
-            expiresAtMs: Date.now() + 600_000,
+            expiresAtMs: 2_000_000_600_000,
             oidcClientId: null
           }
         }),
-        fetchGrok: fetchGrok as never
+        fetchGrok: fetchGrok
       }
     )
 
@@ -309,7 +309,7 @@ describe('listAgentProfileAccounts cache and disabled handling', () => {
     const deps: ProfileAccountProbeDeps = {
       now: () => time,
       resolveCwd: async () => '/tmp',
-      spawnCodex: spawnCodex as never,
+      spawnCodex: spawnCodex,
       initCodex: vi.fn().mockResolvedValue({ codexHome: '/tmp/home' })
     }
 

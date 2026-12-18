@@ -3,7 +3,6 @@ import { codexProviderHandle } from '../../shared/agent-session/lifecycle/provid
 import { NO_LINKED_SKILLS } from '../native-chat/native-chat-skill-roots'
 import { SessionMcpTools } from '../mcp-servers/session-mcp-tools'
 import { reserveProfileConnection, profileConnection } from './named-codex-connection-registry'
-import { localProfileDirectory } from './named-agent-profile-store'
 import { readProfileUsage } from './named-codex-connections'
 import { parseDaemonLaunchNoteChange } from '../daemon/protocol/daemon-launch-note-protocol'
 import { createHash } from 'node:crypto'
@@ -21,7 +20,11 @@ import { realpathSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSy
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { describe, expect, it, onTestFinished, vi } from 'vitest'
-import { namedAgentProfileStore, withProfileTerminalStart } from './named-agent-profile-store'
+import {
+  localProfileDirectory,
+  namedAgentProfileStore,
+  withProfileTerminalStart
+} from './named-agent-profile-store'
 
 function fixture() {
   const dir = mkdtempSync(join(tmpdir(), 'orca-profiles-'))
@@ -55,7 +58,9 @@ describe.runIf(process.platform === 'darwin')('host wrapper registry', () => {
     expect(chat.binding).toEqual(other.binding)
     expect(other.baseAgent).toBe('grok')
     expect(other.binding.profileId).not.toBe(original.binding.profileId)
-    await expect(store.read().preflight('codex', other.binding)).rejects.toThrow('unavailable')
+    await expect((await store.read()).preflight('codex', other.binding)).rejects.toThrow(
+      'unavailable'
+    )
     const [updated] = await store.mutate({
       ...save,
       binding: edited.binding,
@@ -92,7 +97,7 @@ describe.runIf(process.platform === 'darwin')('host wrapper registry', () => {
         .update(JSON.stringify([binding.profileId, email, null]))
         .digest('hex')
     }
-    const owner = localProfileDirectory()
+    const owner = await localProfileDirectory()
     const pending = reserveProfileConnection(owner, profile)
     const live = reserveProfileConnection(owner, profile)
     let closed = 0
@@ -113,7 +118,7 @@ describe.runIf(process.platform === 'darwin')('host wrapper registry', () => {
           : {
               rateLimits: {
                 limitId,
-                primary: { usedPercent: 23, resetsAt: Date.now() / 1000 + 600 },
+                primary: { usedPercent: 23, resetsAt: 2_000_000_600 },
                 secondary: { usedPercent: 88, resetsAt: 1 }
               }
             }
@@ -132,10 +137,10 @@ describe.runIf(process.platform === 'darwin')('host wrapper registry', () => {
       'agent_profile_usage_unavailable'
     )
     expect(closed).toBe(0)
-    const read = readProfileUsage(connection, profile, signal)
+    const rejected = expect(readProfileUsage(connection, profile, signal)).rejects.toThrow()
     await store.mutate({ type: 'enable', binding, enabled: false })
     await store.mutate({ type: 'enable', binding, enabled: true })
-    await expect(read).rejects.toThrow()
+    await rejected
     expect(profileConnection(connection)).toBeUndefined()
     expect(closed).toBe(1)
     expect(() => pending.attach({ ...connection })).toThrow('agent_profile_connection_retired')
@@ -174,7 +179,7 @@ describe.runIf(process.platform === 'darwin')('host wrapper registry', () => {
     expect(await store.previewLocalWrappers(dir)).toEqual([
       { name: 'codex-us', status: 'available', executablePath }
     ])
-    expect(store.read().list).toEqual([])
+    expect((await store.read()).list).toEqual([])
     await store.mutate({ type: 'create', name: 'Codex-Jose', executablePath })
     expect(await store.previewLocalWrappers(dir)).toEqual([
       { name: 'codex-us', status: 'registered' }
@@ -380,7 +385,7 @@ describe.runIf(process.platform === 'darwin')('host wrapper registry', () => {
     expect(results.find((result) => result.status === 'rejected')?.reason.message).toBe(
       'agent_profile_write_conflict'
     )
-    expect(store.read().list).toHaveLength(1)
+    expect((await store.read()).list).toHaveLength(1)
     const path = join(dir, 'named-agent-profiles.json')
     writeFileSync(path, '[')
     await expect(store.mutate(create)).rejects.toThrow('agent_profile_invalid_catalog')
@@ -399,31 +404,31 @@ describe.runIf(process.platform === 'darwin')('host wrapper registry', () => {
         'agent_profile_invalid_mutation'
       )
     }
-    expect(store.read().list).toEqual([])
+    expect((await store.read()).list).toEqual([])
   })
 
   it('round trips a pinned digest, keeps rename stable and rejects unsigned changes', async () => {
     const { dir, create, store } = fixture()
-    expect(store.read().list).toEqual([])
+    expect((await store.read()).list).toEqual([])
     const [first] = await store.mutate(create)
     const binding = first!.binding
     expect(JSON.stringify(first)).not.toContain(create.executablePath)
     const reopened = namedAgentProfileStore(dir)
-    expect(reopened.read().list).toEqual([first])
-    expect((await reopened.read().preflight('codex', binding)).chat.command).toBe(
+    expect((await reopened.read()).list).toEqual([first])
+    expect((await (await reopened.read()).preflight('codex', binding)).chat.command).toBe(
       create.executablePath
     )
     writeFileSync(create.executablePath, '#!/bin/sh\nexit 2\n')
     const [renamed] = await reopened.mutate({ type: 'rename', binding, name: 'Jose' })
     expect(renamed!.binding).toEqual(binding)
-    await expect(store.read().preflight('codex', binding)).rejects.toThrow(
+    await expect((await store.read()).preflight('codex', binding)).rejects.toThrow(
       'agent_profile_wrapper_changed'
     )
     await expect(store.mutate({ ...create, name: ' jose ' })).rejects.toThrow(
       'agent_profile_duplicate'
     )
     await store.mutate({ type: 'enable', binding, enabled: false })
-    await expect(store.read().preflight('codex', binding)).rejects.toThrow(
+    await expect((await store.read()).preflight('codex', binding)).rejects.toThrow(
       'agent_profile_unavailable'
     )
   })
@@ -445,7 +450,7 @@ describe.runIf(process.platform === 'darwin')('host wrapper registry', () => {
     await store.mutate({ type: 'remove', binding: restored!.binding })
     const [fresh] = await store.mutate(create)
     expect(fresh!.binding.profileId).not.toBe(binding.profileId)
-    await expect(store.read().preflight('codex', binding)).rejects.toThrow(
+    await expect((await store.read()).preflight('codex', binding)).rejects.toThrow(
       'agent_profile_unavailable'
     )
   })

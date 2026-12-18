@@ -4,8 +4,6 @@ import { agentSessionLeaseMayBeHeld } from '../../../../shared/agent-session/lif
 // Unreadable records remain present and immutable; every mutation of their ids is refused.
 
 import {
-  AGENT_SESSION_RECORD_SCHEMA_VERSION,
-  isPersistedAgentSessionRecord,
   isPersistedAgentSessionObservationRecord,
   type AgentSessionLease
 } from '../../../../shared/agent-session/lifecycle/agent-session-record'
@@ -20,6 +18,8 @@ import { collectClearPredecessors } from './agent-session-record-lineage'
 import type { AgentSessionStoreRowWrites } from '../../../native-chat/agent-session-journal/journal-writer-store-row-changes'
 import { agentSessionRefusalError } from '../../../../shared/agent-session/failures/agent-session-wire-refusals'
 import {
+  decodeOperationKey,
+  unreadableRecordReason,
   isReadableAgentSessionStoreOperation,
   isReadableAgentSessionStoreRecord,
   isReadableAgentSessionStoreTab,
@@ -67,19 +67,6 @@ function parseJson(json: string | null): { ok: true; value: unknown } | { ok: fa
   } catch {
     return { ok: false }
   }
-}
-
-function unreadableRecordReason(value: unknown): string {
-  if (isPersistedAgentSessionRecord(value)) {
-    return 'record_key_session_id_mismatch'
-  }
-  const schemaVersion =
-    typeof value === 'object' && value !== null && 'schemaVersion' in value
-      ? value.schemaVersion
-      : undefined
-  return schemaVersion === AGENT_SESSION_RECORD_SCHEMA_VERSION
-    ? 'current_shape_invalid'
-    : 'unsupported_schema'
 }
 
 export function loadAgentSessionStoreRecordRow(
@@ -151,11 +138,13 @@ export function loadAgentSessionStoreRows(
     clearPredecessors.add(state, sessionId)
   }
   for (const row of db
-    .prepare('SELECT operation_key, row_json FROM agent_session_operations ORDER BY rowid')
+    .prepare(
+      'SELECT hex(operation_key) AS key_hex, row_json FROM agent_session_operations ORDER BY rowid'
+    )
     .all()) {
-    const key = text(row, 'operation_key')
+    const key = decodeOperationKey(row.key_hex)
     const parsed = parseJson(text(row, 'row_json'))
-    if (key !== null && parsed.ok && isReadableAgentSessionStoreOperation(key, parsed.value)) {
+    if (parsed.ok && isReadableAgentSessionStoreOperation(key, parsed.value)) {
       state.operations.set(key, parsed.value)
     }
   }

@@ -1,7 +1,9 @@
 import { independentAgentModelCatalog } from '../../../shared/agent-session/options/model-catalog/agent-model-catalog-ownership'
-import type { AgentModelCatalogServiceDeps } from './agent-model-catalog-service-contract'
+import type {
+  AgentModelCatalogReadParams,
+  AgentModelCatalogServiceDeps
+} from './agent-model-catalog-service-contract'
 import type { AgentModelCatalogReadRecords } from './agent-model-catalog-running-account'
-import type { AgentModelCatalogReadParams } from './agent-model-catalog-service-contract'
 import type { AgentModelCatalogResolvedProbe } from './agent-model-catalog-discovery'
 import {
   agentModelCatalogScopeFingerprint,

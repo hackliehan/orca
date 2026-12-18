@@ -1,4 +1,4 @@
-import React, { useCallback, useRef } from 'react'
+import React, { useCallback, useRef, useState } from 'react'
 import { toast } from 'sonner'
 import { dismissVisibleSparsePresetEditor } from '@/components/sparse/sparse-preset-draft'
 import { Dialog, DialogContent } from '@/components/ui/dialog'
@@ -21,12 +21,12 @@ export function NewWorkspaceComposerDialogShell({
   children: (isSubmissionCancelled: () => boolean) => React.ReactNode
 }): React.JSX.Element {
   const dialogRef = useRef<HTMLDivElement>(null)
-  const submitCancelledRef = useRef(false)
+  const [submission] = useState(() => new AbortController())
   const handleDismiss = useCallback(() => {
-    submitCancelledRef.current = true
+    submission.abort()
     onClose()
-  }, [onClose])
-  const isSubmissionCancelled = useCallback(() => submitCancelledRef.current, [])
+  }, [onClose, submission])
+  const isSubmissionCancelled = useCallback(() => submission.signal.aborted, [submission])
 
   return (
     <Dialog open onOpenChange={(open) => !open && handleDismiss()}>

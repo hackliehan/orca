@@ -116,8 +116,8 @@ it('reads Grok Build 2.0 usage from grok usage --json even when an expired xAI r
 
 it.each([
   // A monthly window weeks out names its date, not a weekday that reads as this week.
-  ['monthly', new Date(2026, 11, 29, 9), 'Dec 29, 9:00 AM'],
-  ['weekly', new Date(2026, 11, 4, 9), 'Fri 9:00 AM']
+  ['monthly', new Date(2026, 11, 29, 9), /^Dec 29(?:,| at) 9:00 AM$/],
+  ['weekly', new Date(2026, 11, 4, 9), /^Fri 9:00 AM$/]
 ])('says when a %s Grok window resets', async (period, resetsAt, description) => {
   writeAuth({ 'cursor::session': cursorSession })
   const result = await fetchGrokRateLimits({
@@ -136,7 +136,7 @@ it.each([
     })
   })
 
-  expect((result.monthly ?? result.weekly)?.resetDescription).toBe(description)
+  expect((result.monthly ?? result.weekly)?.resetDescription).toMatch(description)
 })
 
 it('returns error instead of unsupported when grok usage --json fails transiently', async () => {

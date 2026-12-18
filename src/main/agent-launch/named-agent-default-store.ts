@@ -1,29 +1,34 @@
-import { readFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { z } from 'zod'
-import { writeFileAtomicallyIfUnchanged } from '../filesystem/atomic-file-publication'
+import {
+  readAgentConfigText,
+  createAgentConfig,
+  writeAgentConfigIfUnchanged
+} from '../mcp-servers/agent-configs/agent-config-file-write'
 
 const DEFAULT_PROFILE_FILE = 'named-agent-default.json'
 
-const defaultSchema = z
-  .object({
-    defaultProfileId: z.string().uuid().nullable()
-  })
-  .strict()
+const defaultSchema = z.lazy(() =>
+  z
+    .object({
+      defaultProfileId: z.string().uuid().nullable()
+    })
+    .strict()
+)
 
-function readDefaultFile(directory: string): {
+async function readDefaultFile(directory: string): Promise<{
   raw: string | null
   defaultProfileId: string | null
-} {
+}> {
   const filePath = join(directory, DEFAULT_PROFILE_FILE)
   let raw: string | null
   try {
-    raw = readFileSync(filePath, 'utf8')
-  } catch (error) {
-    if ((error as NodeJS.ErrnoException).code !== 'ENOENT') {
-      throw new Error('agent_profile_read_failed')
-    }
-    return { raw: null, defaultProfileId: null }
+    raw = await readAgentConfigText(filePath)
+  } catch {
+    throw new Error('agent_profile_read_failed')
+  }
+  if (raw === null) {
+    return { raw, defaultProfileId: null }
   }
   try {
     const parsed = defaultSchema.parse(JSON.parse(raw))
@@ -33,18 +38,20 @@ function readDefaultFile(directory: string): {
   }
 }
 
-export function readDefaultProfileId(directory: string): string | null {
-  return readDefaultFile(directory).defaultProfileId
+export async function readDefaultProfileId(directory: string) {
+  return (await readDefaultFile(directory)).defaultProfileId
 }
 
-export function writeDefaultProfileId(directory: string, defaultProfileId: string | null): void {
-  const { raw } = readDefaultFile(directory)
+export async function writeDefaultProfileId(directory: string, defaultProfileId: string | null) {
+  const { raw } = await readDefaultFile(directory)
   const filePath = join(directory, DEFAULT_PROFILE_FILE)
   let written: boolean
   try {
-    written = writeFileAtomicallyIfUnchanged(filePath, raw, JSON.stringify({ defaultProfileId }), {
-      mode: 0o600
-    })
+    const data = JSON.stringify({ defaultProfileId })
+    written =
+      raw === null
+        ? await createAgentConfig(filePath, data)
+        : await writeAgentConfigIfUnchanged(filePath, data, raw)
   } catch {
     throw new Error('agent_profile_write_failed')
   }

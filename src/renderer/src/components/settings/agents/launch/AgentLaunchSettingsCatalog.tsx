@@ -2,7 +2,6 @@ import { useAppStateValue } from '@/store/retained-views/app-state-view'
 import { useAppStateValueWithHostStatuses } from '@/store/slices/runtime-status/views/use-runtime-status-view'
 import { AgentCliUpdateButton } from '@/components/agent-cli-update/AgentCliUpdateButton'
 
-import { AgentLaunchChoiceEditor } from '@/components/agent/launch-settings/AgentLaunchChoiceEditor'
 import {
   agentChatPermissionModes,
   savedChatPermissionMode
@@ -251,27 +250,22 @@ export function AgentLaunchSettingsCatalog({
     permissionChoice: choiceRow(agent.id),
     launchChoiceEditor:
       choicesSupported && settings.agentChoices && (isDetected || chatOnly.has(agent.id))
-        ? (permissionControlRef) => (
-            <AgentLaunchChoiceEditor
-              permissionControlRef={permissionControlRef}
-              showArguments={isDetected}
-              catalogTarget={
-                detectionTarget.kind === 'ssh'
-                  ? null
-                  : detectionTarget.kind === 'runtime'
-                    ? { kind: 'environment', environmentId: detectionTarget.environmentId }
-                    : { kind: 'local' }
-              }
-              agent={agent.id}
-              label={agent.label}
-              choices={settings.agentChoices?.defaults[agent.id]}
-              userArgs={settings.agentChoices?.userArgs[agent.id] ?? ''}
-              permission={choiceRow(agent.id)}
-              save={(patch, userArgs) =>
-                mutate({ type: 'launch-choices', agent: agent.id, patch, userArgs })
-              }
-            />
-          )
+        ? {
+            showArguments: isDetected,
+            catalogTarget:
+              detectionTarget.kind === 'ssh'
+                ? null
+                : detectionTarget.kind === 'runtime'
+                  ? { kind: 'environment', environmentId: detectionTarget.environmentId }
+                  : { kind: 'local' },
+            agent: agent.id,
+            label: agent.label,
+            choices: settings.agentChoices.defaults[agent.id],
+            userArgs: settings.agentChoices.userArgs[agent.id] ?? '',
+            permission: choiceRow(agent.id),
+            save: (patch, userArgs) =>
+              mutate({ type: 'launch-choices', agent: agent.id, patch, userArgs })
+          }
         : undefined,
     onSetEnabled: (enabled) => save({ type: 'availability', agent: agent.id, enabled }),
     onSaveOverride: async (value) => {

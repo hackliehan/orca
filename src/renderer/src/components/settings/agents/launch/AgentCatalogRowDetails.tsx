@@ -1,3 +1,4 @@
+import { AgentLaunchChoiceEditor } from '@/components/agent/launch-settings/AgentLaunchChoiceEditor'
 import type { Ref, ReactNode } from 'react'
 import type { TuiAgent } from '../../../../../../shared/agent-launch/catalog/tui-agent'
 import { liftAgentPermissionArgs } from '../../../../../../shared/agent-launch/permissions/tui-agent-permission-lift'
@@ -17,6 +18,11 @@ import {
   AgentRowPermissionControl,
   type AgentRowPermission
 } from '../permissions/AgentRowPermissions'
+
+export type LaunchChoiceEditorProps = Omit<
+  React.ComponentProps<typeof AgentLaunchChoiceEditor>,
+  'permissionControlRef'
+>
 
 export function AgentCatalogRowDetails({
   panelId,
@@ -60,7 +66,7 @@ export function AgentCatalogRowDetails({
   onSaveEnv: (value: Record<string, string>) => void | Promise<void>
   sessionSourceHome?: AgentSessionSourceHomeControl
   environmentEditor?: ReactNode
-  launchChoiceEditor?: (permissionControlRef: Ref<HTMLDivElement>) => ReactNode
+  launchChoiceEditor?: LaunchChoiceEditorProps
   permission?: AgentRowPermission
   permissionChoice?: AgentPermissionChoiceRow
   chatRuntime?: ReactNode
@@ -68,6 +74,9 @@ export function AgentCatalogRowDetails({
   chatCommandNote?: string
 }): React.JSX.Element {
   const t = useTranslate()
+  const editor = launchChoiceEditor && (
+    <AgentLaunchChoiceEditor {...launchChoiceEditor} permissionControlRef={permissionRef} />
+  )
   return (
     <div id={panelId} ref={panelRef} className="mt-3 space-y-3 @sm/agent-row:pl-10">
       {chatRuntime}
@@ -83,7 +92,7 @@ export function AgentCatalogRowDetails({
           controlRef={permissionRef}
         />
       )}
-      {!isDetected && launchChoiceEditor?.(permissionRef)}
+      {!isDetected && editor}
       {!isDetected && (
         <div>
           <AgentCommandOverrideInput
@@ -113,7 +122,7 @@ export function AgentCatalogRowDetails({
             note={chatCommandNote}
           />
           <div className="mt-2">
-            {launchChoiceEditor?.(permissionRef) ?? (
+            {editor ?? (
               <AgentDefaultArgsInput
                 key={agentId}
                 defaultArgs={defaultArgs}

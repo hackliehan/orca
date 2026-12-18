@@ -1,10 +1,8 @@
 import type { OrcaRuntimeWithRestoreStructuredAgentSessionTabsOnce as RestoreStructuredAgentSessionTabsOnceMethods } from './structured-session-tab-restoration'
 import { OrcaRuntimeWithStructuredResumeFolderCheck } from './structured-session-resume-folder-check'
 import { getStructuredAgentSessionHost } from '../../../native-chat/agent-session-wire/host/structured-agent-session-registry'
-import { hasPersistedStructuredAgentSessionStore as hasPersistedStructuredAgentSessionStoreOnDisk } from '../../agent-session/records/agent-session-record-store-slot'
 import { ensureStructuredAgentSessionHostUnlessRefused } from '../../agent-session/installation/structured-agent-session-host-refusal'
 import { ensureStructuredAgentSessionHostAfterStartupOpen } from '../../agent-session/installation/structured-agent-session-runtime'
-import { getProfileUserDataPath } from '../../../orca-profiles/profile-storage-paths'
 
 export abstract class OrcaRuntimeWithStructuredSessionStartupRestoration extends OrcaRuntimeWithStructuredResumeFolderCheck {
   protected abstract restoreStructuredAgentSessionTabsOnce(
@@ -62,7 +60,5 @@ export abstract class OrcaRuntimeWithStructuredSessionStartupRestoration extends
     await getStructuredAgentSessionHost()?.reconcileRestartLeases()
   }
 
-  protected hasPersistedStructuredAgentSessionStore(): boolean {
-    return hasPersistedStructuredAgentSessionStoreOnDisk(getProfileUserDataPath())
-  }
+  protected abstract hasPersistedStructuredAgentSessionStore(): boolean
 }

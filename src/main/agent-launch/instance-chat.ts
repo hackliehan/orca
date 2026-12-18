@@ -78,7 +78,7 @@ export async function resolveInstanceChat(binding: AgentProfileBinding, agent: s
       ? { variable: 'CLAUDE_CONFIG_DIR', path: env.CLAUDE_CONFIG_DIR }
       : await (spec?.hostBackend?.spec ?? spec)?.account.resolve({
           launchEnv: env,
-          stateDirectory: localProfileDirectory(),
+          stateDirectory: await localProfileDirectory(),
           launchArgs: () => parsed.tokens
         })
   return {

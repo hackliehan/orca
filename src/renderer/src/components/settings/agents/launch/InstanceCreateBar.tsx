@@ -137,7 +137,7 @@ export function InstanceCreateDialog({
     >
       <DialogContent size="form" scrollable busy={busy} showCloseButton className="sm:max-w-xl">
         <DialogHeader>
-          <DialogTitle className="flex items-center gap-2">
+          <DialogTitle className="flex items-center">
             <AgentIcon agent={agent} size={18} />
             {t('profiles.create', 'New agent')} · {label}
           </DialogTitle>
@@ -161,7 +161,7 @@ export function InstanceCreateDialog({
                   size="xs"
                   variant="outline"
                   disabled={!c.executablePath}
-                  className="h-6 px-2 text-2xs"
+                  className="h-6"
                   onClick={() => {
                     if (!c.executablePath) {
                       return
@@ -192,7 +192,9 @@ export function InstanceCreateDialog({
                 required
                 maxLength={100}
                 value={name}
-                placeholder={`${wrapperPrefixForAgent(agent)}-us`}
+                placeholder={t('profiles.wrapperExample', '{{prefix}}-us', {
+                  prefix: wrapperPrefixForAgent(agent)
+                })}
                 onChange={(event) => setName(event.target.value)}
                 className="h-7"
               />

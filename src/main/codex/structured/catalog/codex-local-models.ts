@@ -5,13 +5,15 @@ import { readCodexTopLevelString } from '../../configuration/toml/config-toml-to
 import { z } from 'zod'
 import type { AgentSessionModelOption } from '../../../../shared/agent-session/options/model-catalog/agent-session-model-option'
 
-const cacheRow = z.object({
-  slug: z.string().trim().min(1),
-  display_name: z.string().optional(),
-  visibility: z.literal('list'),
-  default_reasoning_level: z.string().optional(),
-  supported_reasoning_levels: z.array(z.object({ effort: z.string().min(1) })).default([])
-})
+const cacheRow = z.lazy(() =>
+  z.object({
+    slug: z.string().trim().min(1),
+    display_name: z.string().optional(),
+    visibility: z.literal('list'),
+    default_reasoning_level: z.string().optional(),
+    supported_reasoning_levels: z.array(z.object({ effort: z.string().min(1) })).default([])
+  })
+)
 
 export function codexCatalogHome(
   wrapper: Pick<ResolvedWrapperEnvironment, 'codexHome' | 'isHarnessProxyWrapper' | 'isolated'>,

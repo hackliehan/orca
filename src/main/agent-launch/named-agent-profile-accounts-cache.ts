@@ -1,9 +1,10 @@
-import { readFileSync } from 'node:fs'
+import { runKeyedSerializedOperation } from '../../shared/concurrency/keyed-serialized-operations'
+import { readFile } from 'node:fs/promises'
 import { join } from 'node:path'
 import type { AgentProfileAccountSnapshot } from '../../shared/agent-launch/contracts/named-agent-profile-account'
 import { readCursorCliIdentity } from '../rate-limits/providers/cursor/cursor-auth'
 import { readGrokAuthSessionAsync } from '../rate-limits/providers/grok/grok-auth'
-import { writeFileAtomically } from '../filesystem/atomic-file-publication'
+import { writePluginFileAtomically } from '../plugins/installation/plugin-atomic-file-write'
 import type {
   ProfileAccountProbeDeps,
   ProfileDetailItem
@@ -95,15 +96,43 @@ export function mergeRetainedUsageOnFailure(
   }
 }
 
-export function loadPersistedProfileAccountCache(
+export type CacheEntry = PersistedProfileAccountEntry & { expiresAt: number }
+export const FRESH_CACHE_TTL_MS = 10 * 60_000
+const diskOperations = new Map<string, Promise<void>>()
+
+export function loadAccountEntries(
+  directory: string,
+  entries: Map<string, CacheEntry>,
+  now: number
+) {
+  return runKeyedSerializedOperation(diskOperations, directory, async () => {
+    const persisted = await loadPersistedProfileAccountCache(directory, now)
+    for (const [profileId, entry] of persisted) {
+      entries.set(profileId, { ...entry, expiresAt: entry.savedAt + FRESH_CACHE_TTL_MS })
+    }
+  })
+}
+
+export function saveAccountEntries(
+  directory: string,
+  entries: ReadonlyMap<string, CacheEntry>,
+  now: number
+) {
+  const persisted = new Map(entries)
+  return runKeyedSerializedOperation(diskOperations, directory, () =>
+    savePersistedProfileAccountCache(directory, persisted, now)
+  )
+}
+
+async function loadPersistedProfileAccountCache(
   directory: string,
   now: number
-): Map<string, PersistedProfileAccountEntry> {
+): Promise<Map<string, PersistedProfileAccountEntry>> {
   const result = new Map<string, PersistedProfileAccountEntry>()
   const filePath = join(directory, CACHE_FILE_NAME)
   let raw: string
   try {
-    raw = readFileSync(filePath, 'utf8')
+    raw = await readFile(filePath, 'utf8')
   } catch {
     return result
   }
@@ -142,11 +171,11 @@ export function loadPersistedProfileAccountCache(
   return result
 }
 
-export function savePersistedProfileAccountCache(
+async function savePersistedProfileAccountCache(
   directory: string,
   entries: ReadonlyMap<string, PersistedProfileAccountEntry>,
   now: number
-): void {
+): Promise<void> {
   const serializedEntries: Record<string, PersistedProfileAccountEntry> = {}
   for (const [profileId, entry] of entries) {
     if (now - entry.savedAt > DISK_ACCOUNT_CACHE_MAX_AGE_MS) {
@@ -169,7 +198,7 @@ export function savePersistedProfileAccountCache(
     entries: serializedEntries
   }
   try {
-    writeFileAtomically(join(directory, CACHE_FILE_NAME), JSON.stringify(payload), {
+    await writePluginFileAtomically(join(directory, CACHE_FILE_NAME), JSON.stringify(payload), {
       mode: 0o600
     })
   } catch (error) {
@@ -195,18 +224,19 @@ export function disabledAccountHome(
   item: ProfileDetailItem,
   resolvedEnv: ResolvedWrapperEnvironment
 ): string | null {
-  switch (item.baseAgent) {
-    case 'codex':
-      return resolvedEnv.codexHome
-    case 'antigravity':
-      return resolvedEnv.agyProfileHome
-    case 'grok':
-      return resolvedEnv.grokAuthPath
-    case 'cursor':
-      return resolvedEnv.cursorProfileHome ?? resolvedEnv.cursorConfigDir
-    default:
-      return resolvedEnv.claudeConfigDir
+  if (item.baseAgent === 'codex') {
+    return resolvedEnv.codexHome
   }
+  if (item.baseAgent === 'antigravity') {
+    return resolvedEnv.agyProfileHome
+  }
+  if (item.baseAgent === 'grok') {
+    return resolvedEnv.grokAuthPath
+  }
+  if (item.baseAgent === 'cursor') {
+    return resolvedEnv.cursorProfileHome ?? resolvedEnv.cursorConfigDir
+  }
+  return resolvedEnv.claudeConfigDir
 }
 
 export async function disabledStaticEmail(

@@ -5,27 +5,33 @@ import { resolveGrokHomeDir } from '../../shared/agent-hook-listener/providers/g
 import { grokModelEfforts } from '../acp/acp-dialects/grok-model-catalog'
 import { readLocalCatalogFile } from '../native-chat/agent-model-catalog/read-local-catalog-file'
 
-const defaults = z.object({
-  models: z.object({
-    default: z.string().optional(),
-    default_reasoning_effort: z.string().optional()
+const defaults = z.lazy(() =>
+  z.object({
+    models: z.object({
+      default: z.string().optional(),
+      default_reasoning_effort: z.string().optional()
+    })
   })
-})
-const cache = z.object({
-  auth_method: z.literal('session'),
-  origin: z.literal('https://cli-chat-proxy.grok.com/v1/models'),
-  models: z.record(z.string(), z.unknown())
-})
-const row = z.object({
-  info: z.object({
-    id: z.string().trim().min(1),
-    name: z.string().trim().min(1),
-    hidden: z.literal(false),
-    supports_reasoning_effort: z.boolean().optional(),
-    reasoning_effort: z.string().nullish(),
-    reasoning_efforts: z.array(z.unknown()).nullish()
+)
+const cache = z.lazy(() =>
+  z.object({
+    auth_method: z.literal('session'),
+    origin: z.literal('https://cli-chat-proxy.grok.com/v1/models'),
+    models: z.record(z.string(), z.unknown())
   })
-})
+)
+const row = z.lazy(() =>
+  z.object({
+    info: z.object({
+      id: z.string().trim().min(1),
+      name: z.string().trim().min(1),
+      hidden: z.literal(false),
+      supports_reasoning_effort: z.boolean().optional(),
+      reasoning_effort: z.string().nullish(),
+      reasoning_efforts: z.array(z.unknown()).nullish()
+    })
+  })
+)
 
 export async function grokLocalModels(env: Record<string, string>) {
   const home = resolveGrokHomeDir(env)

@@ -78,7 +78,7 @@ export async function identifyCodexProfile(
   cwd: string,
   env: Record<string, string>
 ) {
-  const lease = reserveProfileConnection(localProfileDirectory(), { binding })
+  const lease = reserveProfileConnection(await localProfileDirectory(), { binding })
   try {
     const { chat, preferences } = await prepareInstance(binding, 'codex')
     lease.check()

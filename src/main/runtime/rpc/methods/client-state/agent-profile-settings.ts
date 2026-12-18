@@ -5,7 +5,10 @@ import {
   NAMED_CODEX_CHAT_CAPABILITY,
   NAMED_CODEX_TERMINAL_CAPABILITY
 } from '../../../../../shared/agent-launch/contracts/agent-launch-runtime-capability'
-import { namedAgentProfileStore } from '../../../../agent-launch/named-agent-profile-store'
+import {
+  localProfileDirectory,
+  namedAgentProfileStore
+} from '../../../../agent-launch/named-agent-profile-store'
 import {
   invalidateProfileAccountCache,
   listAgentProfileAccounts
@@ -56,7 +59,9 @@ export const AGENT_PROFILE_SETTINGS_METHODS = [
       if (!binding) {
         return null
       }
-      const profile = store.read().list.find((row) => sameAgentProfileBinding(row.binding, binding))
+      const profile = (await store.read()).list.find((row) =>
+        sameAgentProfileBinding(row.binding, binding)
+      )
       return profile
         ? { name: profile.name, enabled: profile.enabled }
         : { name: null, enabled: false }
@@ -76,7 +81,7 @@ export const AGENT_PROFILE_SETTINGS_METHODS = [
     share: 'not-shared',
     params: LocalAgentProfileBinding,
     handler: async (binding, context) => {
-      const catalog = desktopProfiles(context).read()
+      const catalog = await desktopProfiles(context).read()
       const agent = catalog.list.find((row) =>
         sameAgentProfileBinding(row.binding, binding)
       )?.baseAgent
@@ -108,7 +113,7 @@ export const AGENT_PROFILE_SETTINGS_METHODS = [
         chatAgents,
         profiles: await store.detailsWithStatus(),
         capabilities: [NAMED_CODEX_CHAT_CAPABILITY, NAMED_CODEX_TERMINAL_CAPABILITY],
-        defaultProfileId: store.readDefault()
+        defaultProfileId: await store.readDefault()
       }
     }
   }),
@@ -120,8 +125,8 @@ export const AGENT_PROFILE_SETTINGS_METHODS = [
     handler: async (params, context) => {
       const store = desktopProfiles(context)
       return {
-        accounts: await listAgentProfileAccounts(store.details(), params ?? undefined, {
-          cacheDirectory: getProfileUserDataPath()
+        accounts: await listAgentProfileAccounts(await store.details(), params ?? undefined, {
+          cacheDirectory: await localProfileDirectory()
         })
       }
     }
@@ -138,12 +143,12 @@ export const AGENT_PROFILE_SETTINGS_METHODS = [
         const targetId =
           'binding' in params && params.binding ? params.binding.profileId : undefined
         if (targetId) {
-          invalidateProfileAccountCache(targetId, getProfileUserDataPath())
+          await invalidateProfileAccountCache(targetId, await localProfileDirectory())
         }
       }
       return {
         profiles,
-        defaultProfileId: store.readDefault()
+        defaultProfileId: await store.readDefault()
       }
     }
   })

@@ -31,7 +31,7 @@ export async function resolveWorkerProfile(selector: string | undefined, owner: 
     return
   }
   const key = explicit ? selector.slice(8) : selector
-  const items = namedAgentProfileStore(localProfileDirectory()).read().list
+  const items = (await namedAgentProfileStore(await localProfileDirectory()).read()).list
   const matches = items.filter(
     (row) => row.name === key || (explicit && row.binding.profileId === key)
   )

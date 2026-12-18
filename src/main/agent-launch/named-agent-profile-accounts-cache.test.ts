@@ -2,6 +2,7 @@ import { mkdtempSync, rmSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+import { EMPTY_WRAPPER_ENV } from './named-agent-profile-accounts-cache'
 import type { AgentProfileBinding } from '../../shared/agent-launch/contracts/named-agent-profile'
 import {
   invalidateProfileAccountCache,
@@ -73,6 +74,37 @@ afterEach(() => {
 })
 
 describe('persisted profile account usage cache & smart probing', () => {
+  it('isolates matching bindings by directory and discards a probe invalidated before it returns', async () => {
+    const item = makeItem({ baseAgent: 'aider' })
+    const started = Promise.withResolvers<void>()
+    const finish = Promise.withResolvers<void>()
+    const first = { cacheDirectory: tempDir, now: () => 1_800_000_000_000 }
+    const second = { ...first, cacheDirectory: mkdtempSync(join(tempDir, 'other-')) }
+    const pending = listAgentProfileAccounts(
+      [item],
+      {},
+      {
+        ...first,
+        resolveWrapperEnv: async () => {
+          started.resolve()
+          await finish.promise
+          return EMPTY_WRAPPER_ENV
+        }
+      }
+    )
+    await started.promise
+    await listAgentProfileAccounts([item], { refresh: true }, second)
+    await invalidateProfileAccountCache(item.binding.profileId, tempDir)
+    finish.resolve()
+    expect((await pending)[0]?.probedAt).toBeNull()
+    await invalidateProfileAccountCache()
+    const cached = { cacheOnly: true }
+    expect((await listAgentProfileAccounts([item], cached, first))[0]?.probedAt).toBeNull()
+    expect((await listAgentProfileAccounts([item], cached, second))[0]?.probedAt).toBe(
+      1_800_000_000_000
+    )
+  })
+
   it('persists usage across restarts, serves cacheOnly with zero probes, and probes only missing items', async () => {
     let time = 1_700_000_000_000
     const spawnCodex = vi.fn().mockResolvedValue({
@@ -103,7 +135,7 @@ describe('persisted profile account usage cache & smart probing', () => {
       now: () => time,
       cacheDirectory: tempDir,
       resolveCwd: async () => '/tmp',
-      spawnCodex: spawnCodex as never,
+      spawnCodex: spawnCodex,
       initCodex: vi.fn().mockResolvedValue({ codexHome: '/tmp/home' })
     }
 
@@ -163,7 +195,7 @@ describe('persisted profile account usage cache & smart probing', () => {
       now: () => time,
       cacheDirectory: tempDir,
       resolveCwd: async () => '/tmp',
-      spawnCodex: spawnCodex as never,
+      spawnCodex: spawnCodex,
       initCodex: vi.fn().mockResolvedValue({ codexHome: '/tmp/home' })
     }
 
@@ -186,7 +218,7 @@ describe('persisted profile account usage cache & smart probing', () => {
 
   it('records live session usage into persisted cache via recordProfileAccountUsage', async () => {
     const item = makeItem({ baseAgent: 'codex', name: 'codex-live' })
-    recordProfileAccountUsage(
+    await recordProfileAccountUsage(
       item,
       {
         email: 'live@example.com',
@@ -258,7 +290,7 @@ describe('Antigravity proxy wrapper resilience', () => {
           codexHome: null,
           claudeConfigDir: null
         }),
-        runCommand: runCommand as never
+        runCommand: runCommand
       }
     )
 

@@ -218,7 +218,7 @@ export function NamedCodexMenu({
         if (showSetupSubmenu && profile.enabled && profile.supportsChat && !disabled && chat) {
           items.push(
             <DropdownMenuSub key={`${profile.binding.profileId}:setup`}>
-              <DropdownMenuSubTrigger className="pl-7 text-xs text-muted-foreground">
+              <DropdownMenuSubTrigger>
                 {t('agentPicker.setupInstance', 'Configure {{name}}…', { name: profile.name })}
               </DropdownMenuSubTrigger>
               <DropdownMenuSubContent sideOffset={6}>

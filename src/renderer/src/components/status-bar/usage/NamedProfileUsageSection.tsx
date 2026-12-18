@@ -221,7 +221,7 @@ export function NamedProfileUsageSection({
               key={item.profileId}
               disabled={!actionsAvailable}
               onSelect={onOpenSettings}
-              className="w-full cursor-pointer rounded-none px-3.5 py-2"
+              className="w-full cursor-pointer"
             >
               {rowNode}
             </DropdownMenuItem>
@@ -231,14 +231,14 @@ export function NamedProfileUsageSection({
         const limits = item.rateLimits
         return (
           <DropdownMenuSub key={item.profileId}>
-            <DropdownMenuSubTrigger className="w-full items-center gap-3 px-3.5 py-2">
+            <DropdownMenuSubTrigger className="w-full items-center">
               {rowNode}
             </DropdownMenuSubTrigger>
             <DropdownMenuSubContent
               {...STATUS_BAR_CONTEXT_MENU_EXEMPT_PROPS}
               collisionPadding={{ top: 8, bottom: 32, left: 8, right: 8 }}
               scrollable
-              className="w-[400px] max-w-[calc(100vw-1rem)] p-3"
+              className="w-[400px] max-w-[calc(100vw-1rem)]"
               onInteractOutside={(event) => {
                 if (isUsageDialogTarget(event.target)) {
                   event.preventDefault()

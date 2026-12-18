@@ -10,7 +10,7 @@ import { retireProfileConnections } from './named-codex-connection-registry'
 import type { AgentProfileBinding } from '../../shared/agent-launch/contracts/named-agent-profile'
 import { getProfileUserDataPath } from '../orca-profiles/profile-storage-paths'
 import { randomUUID } from 'node:crypto'
-import { readFileSync, realpathSync } from 'node:fs'
+import { realpath } from 'node:fs/promises'
 import { homedir } from 'node:os'
 import { join } from 'node:path'
 import {
@@ -19,18 +19,19 @@ import {
   LocalAgentProfileBinding
 } from '../../shared/rpc-contract/agent-launch/agent-launch-settings-params'
 import { sameAgentProfileBinding } from '../../shared/agent-launch/contracts/named-agent-profile'
-import { writeFileAtomicallyIfUnchanged } from '../filesystem/atomic-file-publication'
+import {
+  readAgentConfigText,
+  createAgentConfig,
+  writeAgentConfigIfUnchanged
+} from '../mcp-servers/agent-configs/agent-config-file-write'
 import { catalogSchema, namedAgentProfiles, wrapperDigest } from './named-agent-profiles'
 
-function readCatalog(path: string) {
+async function readCatalog(path: string) {
   let raw: string | null
   try {
-    raw = readFileSync(path, 'utf8')
-  } catch (error) {
-    if ((error as NodeJS.ErrnoException).code !== 'ENOENT') {
-      throw new Error('agent_profile_read_failed')
-    }
-    raw = null
+    raw = await readAgentConfigText(path)
+  } catch {
+    throw new Error('agent_profile_read_failed')
   }
   try {
     const rows = catalogSchema.parse(raw === null ? [] : JSON.parse(raw))
@@ -54,25 +55,25 @@ export function namedAgentProfileStore(
 ) {
   const path = join(directory, 'named-agent-profiles.json')
   return {
-    read: () => readCatalog(path).catalog,
+    read: async () => (await readCatalog(path)).catalog,
     readDefault: () => readDefaultProfileId(directory),
-    details() {
-      const { rows, catalog } = readCatalog(path)
+    async details() {
+      const { rows, catalog } = await readCatalog(path)
       return catalog.list.map((item, i) => profileDetailRow(rows[i]!, item))
     },
-    detailsWithStatus() {
-      const { rows, catalog } = readCatalog(path)
+    async detailsWithStatus() {
+      const { rows, catalog } = await readCatalog(path)
       return wrapperDetailsWithStatus(rows, catalog.list)
     },
-    inspectCommand(input: unknown, home = homedir()) {
+    async inspectCommand(input: unknown, home = homedir()) {
       const parsed = AgentProfileInspectCommand.safeParse(input)
       if (!parsed.success) {
         throw new Error('agent_profile_invalid_mutation')
       }
-      return inspectProfileCommand(readCatalog(path).rows, parsed.data, home)
+      return inspectProfileCommand((await readCatalog(path)).rows, parsed.data, home)
     },
-    previewLocalWrappers(home = homedir()) {
-      return previewLocalWrappers(readCatalog(path).rows, home)
+    async previewLocalWrappers(home = homedir()) {
+      return previewLocalWrappers((await readCatalog(path)).rows, home)
     },
     async mutate(input: unknown) {
       const parsed = AgentProfileMutation.safeParse(input)
@@ -80,7 +81,7 @@ export function namedAgentProfileStore(
         throw new Error('agent_profile_invalid_mutation')
       }
       const change = parsed.data
-      const { raw, rows, catalog } = readCatalog(path)
+      const { raw, rows, catalog } = await readCatalog(path)
       if (change.type === 'default') {
         if (
           change.profileId !== null &&
@@ -88,7 +89,7 @@ export function namedAgentProfileStore(
         ) {
           throw new Error('agent_profile_unavailable')
         }
-        writeDefaultProfileId(directory, change.profileId)
+        await writeDefaultProfileId(directory, change.profileId)
         return catalog.list
       }
       if (change.type === 'save') {
@@ -173,28 +174,39 @@ export function namedAgentProfileStore(
         }
       }
       const { list } = namedAgentProfiles('local', rows)
-      const owner = realpathSync(directory)
-      if (
+      const owner = await realpath(directory)
+      const retiring =
         change.type !== 'create' &&
         change.binding &&
         ((change.type === 'save' &&
           !list.some((item) => sameAgentProfileBinding(item.binding, change.binding!))) ||
           change.type === 'remove' ||
           change.type === 'replace' ||
-          (change.type === 'enable' && !change.enabled)) &&
-        (terminalActive?.(change.binding) ||
-          [...starting].some(
-            (item) =>
-              item.directory === owner && sameAgentProfileBinding(item.binding, change.binding!)
-          ))
+          (change.type === 'enable' && !change.enabled))
+          ? { directory: owner, binding: change.binding }
+          : undefined
+      if (
+        retiring &&
+        (terminalActive?.(retiring.binding) || hasPendingBinding(starting, retiring))
       ) {
         throw new Error('agent_profile_terminal_active')
       }
+      if (retiring) {
+        disabling.add(retiring)
+      }
       let written: boolean
       try {
-        written = writeFileAtomicallyIfUnchanged(path, raw, JSON.stringify(rows), { mode: 0o600 })
+        const data = JSON.stringify(rows)
+        written =
+          raw === null
+            ? await createAgentConfig(path, data)
+            : await writeAgentConfigIfUnchanged(path, data, raw)
       } catch {
         throw new Error('agent_profile_write_failed')
+      } finally {
+        if (retiring) {
+          disabling.delete(retiring)
+        }
       }
       if (!written) {
         throw new Error('agent_profile_write_conflict')
@@ -205,7 +217,16 @@ export function namedAgentProfileStore(
   }
 }
 
-const starting = new Set<{ directory: string; binding: AgentProfileBinding }>()
+type PendingBinding = { directory: string; binding: AgentProfileBinding }
+const starting = new Set<PendingBinding>()
+const disabling = new Set<PendingBinding>()
+
+function hasPendingBinding(pending: Set<PendingBinding>, target: PendingBinding) {
+  return [...pending].some(
+    (item) =>
+      item.directory === target.directory && sameAgentProfileBinding(item.binding, target.binding)
+  )
+}
 
 export async function withProfileTerminalStart<T>(
   binding: AgentProfileBinding | undefined,
@@ -214,7 +235,10 @@ export async function withProfileTerminalStart<T>(
   if (!binding) {
     return start()
   }
-  const pending = { directory: localProfileDirectory(), binding }
+  const pending = { directory: await localProfileDirectory(), binding }
+  if (hasPendingBinding(disabling, pending)) {
+    throw new Error('agent_profile_unavailable')
+  }
   starting.add(pending)
   try {
     return await start()
@@ -224,11 +248,11 @@ export async function withProfileTerminalStart<T>(
 }
 
 export function localProfileDirectory() {
-  return realpathSync(getProfileUserDataPath())
+  return realpath(getProfileUserDataPath())
 }
 export async function preflightLocalProfile(binding: AgentProfileBinding, expected?: string) {
-  const store = namedAgentProfileStore(localProfileDirectory())
-  const catalog = store.read()
+  const store = namedAgentProfileStore(await localProfileDirectory())
+  const catalog = await store.read()
   const agent = catalog.list.find((item) =>
     sameAgentProfileBinding(item.binding, binding)
   )?.baseAgent
@@ -238,9 +262,9 @@ export async function preflightLocalProfile(binding: AgentProfileBinding, expect
   const plan = await catalog.preflight(agent, binding)
   // The digest read yields; a concurrent disable or replacement must win.
   if (
-    !store
-      .read()
-      .list.some((item) => item.enabled && sameAgentProfileBinding(item.binding, binding))
+    !(await store.read()).list.some(
+      (item) => item.enabled && sameAgentProfileBinding(item.binding, binding)
+    )
   ) {
     throw new Error('agent_profile_binding_mismatch')
   }

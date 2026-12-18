@@ -1,3 +1,5 @@
+import { getProfileUserDataPath } from '../../../orca-profiles/profile-storage-paths'
+import { hasPersistedStructuredAgentSessionStore as hasPersistedStructuredAgentSessionStoreOnDisk } from '../../agent-session/records/agent-session-record-store-slot'
 import { OrcaRuntimeWithStructuredSessionStartupRestoration } from './structured-session-startup-restoration'
 import { resolveInstanceChat, instanceChatOptions } from '../../../agent-launch/instance-chat'
 import { identifyCodexProfile } from '../../../agent-launch/named-codex-chat'
@@ -34,6 +36,10 @@ import type { AgentSessionAccountHome } from '../../../../shared/agent-session/l
 import type { StructuredAgentId } from '../../../../shared/agent-session/lifecycle/provider-handles/agent-session-provider-handle'
 
 export abstract class OrcaRuntimeWithGetStructuredAgentSessionCreateSupport extends OrcaRuntimeWithStructuredSessionStartupRestoration {
+  protected hasPersistedStructuredAgentSessionStore(): boolean {
+    return hasPersistedStructuredAgentSessionStoreOnDisk(getProfileUserDataPath())
+  }
+
   /** A workspace, or a repo a workspace is about to be created in, which runs where the repo does. */
   async getStructuredAgentSessionCreateSupport(
     place: string | { repo: string },

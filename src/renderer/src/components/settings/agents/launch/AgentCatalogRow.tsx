@@ -26,7 +26,7 @@ import type { AgentOpensAs } from '../../../../lib/agent-session/launch/native-c
 import { useAgentCatalogRowExpansion } from './agent-catalog-row-expansion'
 import { AgentOpensAsControl } from '../../../agent/launch-settings/AgentChatChoiceControls'
 import { AgentRowDetailsToggle } from './AgentRowDetailsToggle'
-import { AgentCatalogRowDetails } from './AgentCatalogRowDetails'
+import { AgentCatalogRowDetails, type LaunchChoiceEditorProps } from './AgentCatalogRowDetails'
 import { acpChatCommandIgnoringTerminal } from '../../../../../../shared/agent-launch/catalog/acp-chat-command-display'
 
 const OPENS_AS_PLACEHOLDER: AgentOpensAs = { value: 'chat', cliMissing: false, onChange: () => {} }
@@ -64,7 +64,7 @@ export type AgentCatalogRowProps = {
   chatRuntime?: React.ReactNode
   /** Update for the user's own CLI, shown while a newer release is out. */
   cliUpdate?: React.ReactNode
-  launchChoiceEditor?: (permissionControlRef: React.Ref<HTMLDivElement>) => React.ReactNode
+  launchChoiceEditor?: LaunchChoiceEditorProps
   headerLabel?: React.ReactNode
   extraAction?: React.ReactNode
   extraMenuItems?: React.ReactNode

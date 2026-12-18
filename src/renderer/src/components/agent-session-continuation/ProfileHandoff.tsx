@@ -159,9 +159,8 @@ export function ProfileHandoff({
       if (!abort.aborted) {
         setError(profileFailure(cause))
       }
-    } finally {
-      setBusy(false)
     }
+    setBusy(false)
   }
 
   return (
@@ -277,7 +276,7 @@ export function ProfileHandoff({
           ) : null}
         </div>
         <Textarea
-          className="h-40 resize-none font-mono text-xs"
+          className="h-40 resize-none"
           value={text}
           disabled={busy}
           onChange={(event) => {

@@ -19,7 +19,7 @@ export async function readProfileUsage(
   if (
     !active ||
     connection.closed ||
-    active.directory !== localProfileDirectory() ||
+    active.directory !== (await localProfileDirectory()) ||
     !sameCodexProfile(active.profile, profile)
   ) {
     throw new Error('agent_profile_binding_mismatch')

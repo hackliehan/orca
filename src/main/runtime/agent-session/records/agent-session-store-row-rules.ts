@@ -6,6 +6,7 @@ import {
   type AgentSessionOperationRow
 } from '../../../../shared/agent-session/lifecycle/operations/agent-session-operation-ledger'
 import {
+  AGENT_SESSION_RECORD_SCHEMA_VERSION,
   isAgentSessionId,
   isPersistedAgentSessionRecord
 } from '../../../../shared/agent-session/lifecycle/agent-session-record'
@@ -14,11 +15,29 @@ import { isAgentSessionSurfaceTabId } from '../../../../shared/agent-session/vie
 import type { RetiredAgentSessionClaimKey } from './agent-session-store-state'
 import type { PersistedAgentSessionTab } from './agent-session-tab-table'
 
+export function unreadableRecordReason(value: unknown): string {
+  if (isPersistedAgentSessionRecord(value)) {
+    return 'record_key_session_id_mismatch'
+  }
+  const schemaVersion =
+    typeof value === 'object' && value !== null && 'schemaVersion' in value
+      ? value.schemaVersion
+      : undefined
+  return schemaVersion === AGENT_SESSION_RECORD_SCHEMA_VERSION
+    ? 'current_shape_invalid'
+    : 'unsupported_schema'
+}
+
 export function isReadableAgentSessionStoreRecord(
   sessionId: string,
   value: unknown
 ): value is PersistedAgentSessionRecord {
   return isPersistedAgentSessionRecord(value) && value.sessionId === sessionId
+}
+
+// Some node:sqlite versions truncate TEXT at the caller/id NUL separator. Read hex(operation_key).
+export function decodeOperationKey(hex: unknown): string {
+  return typeof hex === 'string' ? Buffer.from(hex, 'hex').toString('utf8') : ''
 }
 
 export function isReadableAgentSessionStoreOperation(

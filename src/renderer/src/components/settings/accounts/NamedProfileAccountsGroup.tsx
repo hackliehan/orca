@@ -172,7 +172,7 @@ export function NamedProfileAccountsGroup({
                     <AccountCardTag tone="runtime">{cmdLabel}</AccountCardTag>
                   )}
                   {item.account.plan ? (
-                    <Badge variant="secondary" className="h-4 px-1.5 text-[10px]">
+                    <Badge variant="secondary" className="h-4">
                       {item.account.plan}
                     </Badge>
                   ) : null}

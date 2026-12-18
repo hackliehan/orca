@@ -167,7 +167,7 @@ export function createClaudeModelCatalogProbe(
       ...userArgs
     ]
     const resolved = instanceLaunch
-      ? { ...instanceLaunch, account: 'system' as const, overlayEntries: [] as [string, string][] }
+      ? { ...instanceLaunch, account: 'system' as const, overlayEntries: Array<[string, string]>() }
       : await (async () => {
           const launchDeps = {
             ...deps,

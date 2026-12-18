@@ -1,4 +1,4 @@
-import { useRef, useState } from 'react'
+import { useState } from 'react'
 import { AgentIcon } from '@/components/agent/icons/AgentIcon'
 import { ExternalLink, Plus } from 'lucide-react'
 import { openAppHttpLinkFromAnchor } from '@/lib/browser/navigation/app-http-link-open'
@@ -16,7 +16,6 @@ import {
   profileFailure,
   type CodexProfile
 } from '@/components/agent/use-named-codex-profiles'
-import { AgentLaunchChoiceEditor } from '@/components/agent/launch-settings/AgentLaunchChoiceEditor'
 import type { InstancePreferences } from '../../../../../../shared/rpc-contract/agent-launch/agent-launch-settings-params'
 import { AgentCatalogRow, type AgentCatalogRowViewProps } from './AgentCatalogRow'
 import {
@@ -25,6 +24,15 @@ import {
   instancePermission,
   instanceChoices
 } from './InstanceCreateBar'
+
+function createSaveQueue() {
+  let tail = Promise.resolve()
+  return (action: () => Promise<void>) => {
+    const task = tail.then(action)
+    tail = task.catch(() => {})
+    return task
+  }
+}
 
 export function NamedCodexSettings({
   row,
@@ -44,25 +52,19 @@ export function NamedCodexSettings({
   const [removeTarget, setRemoveTarget] = useState<CodexProfile>()
   const [busy, setBusy] = useState(false)
   const [failure, setFailure] = useState('')
-  const profilesRef = useRef(profiles)
-  profilesRef.current = profiles
-  const queueRef = useRef(Promise.resolve())
+  const [enqueue] = useState(createSaveQueue)
 
   function run(action: () => Promise<void>): Promise<void> {
-    const task = queueRef.current.then(async () => {
+    return enqueue(() => {
       setBusy(true)
       setFailure('')
-      try {
-        await action()
-      } catch (error) {
-        setFailure(profileFailure(error))
-        throw error
-      } finally {
-        setBusy(false)
-      }
+      return action()
+        .catch((error) => {
+          setFailure(profileFailure(error))
+          throw error
+        })
+        .finally(() => setBusy(false))
     })
-    queueRef.current = task.catch(() => {})
-    return task
   }
 
   function mutate(input: Record<string, unknown>, onSuccess?: () => void): Promise<void> {
@@ -89,9 +91,12 @@ export function NamedCodexSettings({
     ) => { command?: string; preferences?: InstancePreferences } = () => ({})
   ): Promise<void> {
     return run(async () => {
-      const latest =
-        profilesRef.current.find((item) => item.binding.profileId === profile.binding.profileId) ??
-        profile
+      const latest = (await ensureLocalProfilesCatalog()).profiles.find(
+        (item) => item.binding.profileId === profile.binding.profileId
+      )
+      if (!latest) {
+        throw new Error('agent_profile_binding_mismatch')
+      }
       const prefs = basePreferences(latest)
       const next = patch(latest, prefs)
       await callRuntimeRpc(localDesktop, 'settings.mutateAgentProfiles', {
@@ -103,7 +108,7 @@ export function NamedCodexSettings({
         preferences: next.preferences ?? prefs
       })
       publishProfilesChanged()
-      profilesRef.current = (await ensureLocalProfilesCatalog()).profiles
+      await ensureLocalProfilesCatalog()
     })
   }
 
@@ -239,24 +244,20 @@ export function NamedCodexSettings({
                       : undefined
                   }
                   reserveOpensAsSlot={row.reserveOpensAsSlot}
-                  launchChoiceEditor={(permissionControlRef) => (
-                    <AgentLaunchChoiceEditor
-                      permissionControlRef={permissionControlRef}
-                      showArguments={true}
-                      catalogTarget={p.supportsChat ? localDesktop : null}
-                      profileBinding={p.binding}
-                      agent={p.baseAgent}
-                      label={p.name}
-                      choices={instanceChoices(prefs)}
-                      userArgs={prefs.args ?? ''}
-                      permission={permission}
-                      save={(patch, userArgs) =>
-                        saveProfile(p, (_latest, current) => ({
-                          preferences: applyChoicePatch(current, patch, userArgs)
-                        }))
-                      }
-                    />
-                  )}
+                  launchChoiceEditor={{
+                    showArguments: true,
+                    catalogTarget: p.supportsChat ? localDesktop : null,
+                    profileBinding: p.binding,
+                    agent: p.baseAgent,
+                    label: p.name,
+                    choices: instanceChoices(prefs),
+                    userArgs: prefs.args ?? '',
+                    permission,
+                    save: (patch, userArgs) =>
+                      saveProfile(p, (_latest, current) => ({
+                        preferences: applyChoicePatch(current, patch, userArgs)
+                      }))
+                  }}
                   onSetEnabled={(enabled) =>
                     void mutate({ type: 'enable', binding: p.binding, enabled })
                   }
@@ -298,7 +299,7 @@ export function NamedCodexSettings({
                             setRenamingId(null)
                           }
                         }}
-                        className="h-6 max-w-48 px-1.5 text-sm"
+                        className="h-6 max-w-48"
                       />
                     ) : undefined
                   }

@@ -43,27 +43,27 @@ describe.runIf(process.platform === 'darwin')('named agent launch invariants', (
     const store = namedAgentProfileStore(dir)
     const exe = writeWrapper(dir, 'codex-a', '#!/bin/sh\nexit 0\n')
     const [first] = await store.mutate({ type: 'create', name: 'A', executablePath: exe })
-    expect(store.readDefault()).toBeNull()
+    expect(await store.readDefault()).toBeNull()
 
     await expect(
       store.mutate({ type: 'default', profileId: '11111111-1111-4111-8111-111111111111' })
     ).rejects.toThrow('agent_profile_unavailable')
 
     await store.mutate({ type: 'default', profileId: first!.binding.profileId })
-    expect(store.readDefault()).toBe(first!.binding.profileId)
+    expect(await store.readDefault()).toBe(first!.binding.profileId)
     expect(statSync(join(dir, 'named-agent-default.json')).mode & 0o077).toBe(0)
 
     await store.mutate({ type: 'enable', binding: first!.binding, enabled: false })
     await expect(
       store.mutate({ type: 'default', profileId: first!.binding.profileId })
     ).rejects.toThrow('agent_profile_unavailable')
-    expect(namedAgentProfileStore(dir).readDefault()).toBe(first!.binding.profileId)
+    expect(await namedAgentProfileStore(dir).readDefault()).toBe(first!.binding.profileId)
 
     await store.mutate({ type: 'remove', binding: first!.binding })
-    expect(namedAgentProfileStore(dir).readDefault()).toBe(first!.binding.profileId)
+    expect(await namedAgentProfileStore(dir).readDefault()).toBe(first!.binding.profileId)
 
     await store.mutate({ type: 'default', profileId: null })
-    expect(namedAgentProfileStore(dir).readDefault()).toBeNull()
+    expect(await namedAgentProfileStore(dir).readDefault()).toBeNull()
   })
 
   it('builds isolated terminal plans for grok, antigravity and cursor without falling back to global settings', async () => {

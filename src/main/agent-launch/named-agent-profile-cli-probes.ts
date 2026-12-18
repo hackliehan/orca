@@ -21,10 +21,7 @@ import {
   projectAntigravityUsageLimits,
   stdoutShowsModelTurn
 } from '../rate-limits/providers/antigravity/antigravity-usage-response'
-import {
-  mapCodexRpcRateLimits,
-  type RpcRateLimitsResponse
-} from '../rate-limits/providers/codex/codex-rpc-rate-limit-mapper'
+import { mapCodexRpcRateLimits } from '../rate-limits/providers/codex/codex-rpc-rate-limit-mapper'
 import {
   buildProbeEnv,
   isRecord,
@@ -110,7 +107,7 @@ export async function probeCodexProfileAccount(
     const rateReply = await connection
       .request('account/rateLimits/read', {}, { timeoutMs: CODEX_RPC_TIMEOUT_MS })
       .catch(() => null)
-    const rateLimits = rateReply ? mapCodexRpcRateLimits(rateReply as RpcRateLimitsResponse) : null
+    const rateLimits = isRecord(rateReply) ? mapCodexRpcRateLimits(rateReply) : null
     return {
       account: {
         status: 'ok',

@@ -1,3 +1,4 @@
+import { translate } from '@/i18n/i18n'
 import type {
   SessionOptionDescriptor,
   SessionOptionValue
@@ -18,7 +19,7 @@ function syntheticLiveOptionRow(
   if (id === 'effort') {
     return {
       id: 'effort',
-      label: 'Effort',
+      label: translate('profiles.effort', 'Effort'),
       category: 'thought_level',
       kind: { type: 'select', choices: [] },
       valueSource: 'unknown',
@@ -29,7 +30,7 @@ function syntheticLiveOptionRow(
   if (id === 'serviceTier') {
     return {
       id: 'serviceTier',
-      label: 'Speed',
+      label: translate('profiles.speed', 'Speed'),
       category: 'mode',
       kind: { type: 'select', choices: [] },
       valueSource: 'unknown',
@@ -40,7 +41,7 @@ function syntheticLiveOptionRow(
   if (id === 'fastMode') {
     return {
       id: 'fastMode',
-      label: 'Fast mode',
+      label: translate('profiles.fastMode', 'Fast mode'),
       category: 'mode',
       kind: { type: 'boolean', currentValue: false },
       valueSource: 'unknown',

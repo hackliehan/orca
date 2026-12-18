@@ -29622,7 +29622,7 @@
     "waitForImageUploads": "请等待图片上传完成，然后重试创建 PR"
   },
   "agentPicker": {
-    "refreshModels": "刷新模型",
+    "setAsDefault": "设为默认",
     "catalogUnsupportedLaunch": "此主机上无法使用 {{agent}} 模型。当前选择仍会生效",
     "catalogLoadFailed": "无法加载 {{agent}} 模型",
     "catalogLoading": "正在加载模型…",
@@ -29659,8 +29659,6 @@
     "orchestratorPlanner": "规划器",
     "orchestratorAcpPresetNote": "ACP 仅支持服务端预设；自定义执行器与强度需在 agy CLI 配置。",
     "openAs": "打开方式",
-    "surfaceChat": "原生对话",
-    "surfaceTerminal": "终端",
     "model": "模型",
     "effort": "推理强度",
     "refreshModels": "刷新模型列表",
@@ -35490,6 +35488,11 @@
     }
   },
   "profiles": {
+    "fastMode": "快速模式",
+    "speed": "速度",
+    "effort": "思考强度",
+    "wrapperExample": "{{prefix}}-us",
+    "defaultBadge": "默认",
     "create": "新增智能体",
     "discoveredWrappers": "本机封装脚本：",
     "registeredStatus": "已添加",
@@ -35510,7 +35513,6 @@
     "retrust": "重新信任",
     "disabled": "已停用",
     "invalid": "实例不可用",
-    "handoff": "选择本机智能体实例…",
     "unconfirmed": "投递尚未确认，请先检查新对话内容再决定是否重发。",
     "destination": "本机智能体实例",
     "choose": "选择本机智能体实例",
@@ -35540,7 +35542,6 @@
     "refreshAccount": "刷新实例额度",
     "selectAgent": "本机智能体",
     "loading": "正在加载本机智能体…",
-    "standard": "使用标准智能体选择",
     "workspaceUnavailable": "所选本机智能体不可用，请更换其他选项或在设置中检查。",
     "localChat": "本地对话 · 脚本",
     "localTerminal": "本地终端 · 脚本",

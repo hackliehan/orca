@@ -30028,7 +30028,7 @@
     "waitForImageUploads": "Wait for images to finish uploading, then retry Create PR."
   },
   "agentPicker": {
-    "refreshModels": "Refresh models",
+    "setAsDefault": "Set as default",
     "catalogUnsupportedLaunch": "{{agent}} models are unavailable on this host. Your current choices still apply.",
     "catalogLoadFailed": "Could not load {{agent}} models.",
     "catalogLoading": "Loading models…",
@@ -30050,8 +30050,6 @@
     "orchestratorPlanner": "Planner",
     "orchestratorAcpPresetNote": "ACP uses server presets; custom Executor & effort require agy CLI.",
     "openAs": "Open as",
-    "surfaceChat": "Chat",
-    "surfaceTerminal": "Terminal",
     "model": "Model",
     "effort": "Reasoning",
     "refreshModels": "Refresh models",
@@ -35533,6 +35531,11 @@
     }
   },
   "profiles": {
+    "fastMode": "Fast mode",
+    "speed": "Speed",
+    "effort": "Effort",
+    "wrapperExample": "{{prefix}}-us",
+    "defaultBadge": "Default",
     "create": "New agent",
     "discoveredWrappers": "Local scripts:",
     "registeredStatus": "added",
@@ -35553,7 +35556,6 @@
     "retrust": "Re-trust",
     "disabled": "Disabled",
     "invalid": "Instance unavailable",
-    "handoff": "Choose a local agent instance…",
     "unconfirmed": "Delivery unconfirmed. Check the new chat before sending again.",
     "destination": "Local agent instance",
     "choose": "Choose a local agent instance",
@@ -35583,7 +35585,6 @@
     "refreshAccount": "Refresh instance usage",
     "selectAgent": "Local agent",
     "loading": "Loading local agents…",
-    "standard": "Use standard agent picker",
     "workspaceUnavailable": "The selected local agent is unavailable. Choose another option or review Settings.",
     "localChat": "Local chat · Script",
     "localTerminal": "Local terminal · Script",

@@ -11,6 +11,7 @@ import {
 } from '../../../native-chat/agent-session-journal/database/journal-domain-database'
 import type Database from '../../../sqlite/sync-database'
 import type { RetiredAgentSessionClaimKey } from './agent-session-store-state'
+import { decodeOperationKey } from './agent-session-store-row-rules'
 
 export type PersistedTestAgentSessionStore = {
   /** Every record row as stored, including one this build cannot read. */
@@ -147,10 +148,12 @@ function readPersisted(db: Database.Database): PersistedTestAgentSessionStore {
     ) as PersistedAgentSessionRecord
   }
   for (const row of db
-    .prepare('SELECT operation_key, row_json FROM agent_session_operations ORDER BY rowid')
+    .prepare(
+      'SELECT hex(operation_key) AS key_hex, row_json FROM agent_session_operations ORDER BY rowid'
+    )
     .all()) {
     // oxlint-disable-next-line typescript/consistent-type-assertions -- SAFETY: test read-back of rows the store wrote after validating them.
-    persisted.operations[String(row.operation_key)] = parsed(
+    persisted.operations[decodeOperationKey(row.key_hex)] = parsed(
       row.row_json
     ) as AgentSessionOperationRow
   }

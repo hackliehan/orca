@@ -118,19 +118,20 @@ const readCodexAccountUsage: SessionAccountUsageReader = async ({
     const result = await read
     if (saved.codexProfile) {
       const { binding } = saved.codexProfile
-      const store = namedAgentProfileStore(localProfileDirectory())
-      const row = store
-        .details()
-        .find((item) => item.enabled && sameAgentProfileBinding(item.binding, binding))
+      const directory = await localProfileDirectory()
+      const store = namedAgentProfileStore(directory)
+      const row = (await store.details()).find(
+        (item) => item.enabled && sameAgentProfileBinding(item.binding, binding)
+      )
       if (!row || !result.live) {
         return { status: 'failed' }
       }
       const { recordProfileAccountUsage } =
         await import('../../../../../agent-launch/named-agent-profile-accounts')
-      recordProfileAccountUsage(
+      await recordProfileAccountUsage(
         row,
         { rateLimits: result.rateLimits, email: result.account?.email ?? null },
-        localProfileDirectory()
+        directory
       )
       return {
         status: 'ok',
@@ -171,7 +172,8 @@ const READERS: Partial<Record<string, SessionAccountUsageReader>> = {
 export async function readSessionAccountUsage(request: Request): Promise<AgentSessionAccountUsage> {
   const binding = request.record.agentProfile
   if (binding) {
-    const store = namedAgentProfileStore(localProfileDirectory())
+    const directory = await localProfileDirectory()
+    const store = namedAgentProfileStore(directory)
     const row = (await store.detailsWithStatus()).find(
       (item) =>
         item.enabled &&
@@ -183,11 +185,7 @@ export async function readSessionAccountUsage(request: Request): Promise<AgentSe
     }
     const { listAgentProfileAccounts } =
       await import('../../../../../agent-launch/named-agent-profile-accounts')
-    const [snapshot] = await listAgentProfileAccounts(
-      [row],
-      {},
-      { cacheDirectory: localProfileDirectory() }
-    )
+    const [snapshot] = await listAgentProfileAccounts([row], {}, { cacheDirectory: directory })
     return snapshot?.rateLimits
       ? {
           status: 'ok',

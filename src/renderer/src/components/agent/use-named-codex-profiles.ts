@@ -266,6 +266,10 @@ export function onProfilesChanged(read: () => void) {
 
 type Label = { name: string | null; enabled: boolean }
 
+function scheduleProfileRetry(retry: () => void, attempt: number) {
+  return window.setTimeout(retry, 200 * 2 ** attempt)
+}
+
 export function useProfileTabState(
   local: boolean,
   sessionId?: string,
@@ -282,14 +286,15 @@ export function useProfileTabState(
     let timer: number | undefined
     const read = (attempt = 0) => {
       window.clearTimeout(timer)
-      const request = ++version
+      version += 1
+      const request = version
       const commit = (label: Label | null | { pending: true }) => {
         if (request !== version) {
           return
         }
         if (label && 'pending' in label) {
           if (attempt < 5) {
-            timer = window.setTimeout(() => read(attempt + 1), 200 * 2 ** attempt)
+            timer = scheduleProfileRetry(() => read(attempt + 1), attempt)
           }
           setResult({ key, label: null })
           return
@@ -305,7 +310,7 @@ export function useProfileTabState(
     read()
     const unsubscribe = onProfilesChanged(() => read())
     return () => {
-      version++
+      version += 1
       window.clearTimeout(timer)
       unsubscribe()
     }

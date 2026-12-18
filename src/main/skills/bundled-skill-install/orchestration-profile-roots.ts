@@ -1,6 +1,8 @@
+import { isRecord } from '../../../shared/agent-status/child-work/agent-status-child-work-value-guards'
 import { createHash } from 'node:crypto'
-import { constants, createReadStream, readFileSync } from 'node:fs'
+import { constants, createReadStream } from 'node:fs'
 import { access, stat } from 'node:fs/promises'
+import { readAgentConfigText } from '../../mcp-servers/agent-configs/agent-config-file-write'
 import { isAbsolute, join, relative } from 'node:path'
 import { isSkillInstallProviderId } from '../../../shared/skills/installation/skill-install-providers'
 import { resolveProfileWrapperEnv } from '../../agent-launch/named-agent-profile-wrapper-env'
@@ -18,10 +20,10 @@ type StoredWrapperRow = {
 }
 
 function isStoredWrapperRow(value: unknown): value is StoredWrapperRow {
-  if (typeof value !== 'object' || value === null || Array.isArray(value)) {
+  if (!isRecord(value)) {
     return false
   }
-  const row = value as Record<string, unknown>
+  const row = value
   return (
     typeof row.profileId === 'string' &&
     typeof row.baseAgent === 'string' &&
@@ -50,26 +52,29 @@ async function fileSha256(filePath: string): Promise<string | null> {
   }
 }
 
-function readStoredWrapperRows(directory: string): StoredWrapperRow[] {
-  let raw: string
+async function readStoredWrapperRows(directory: string): Promise<StoredWrapperRow[] | undefined> {
   try {
-    raw = readFileSync(join(directory, 'named-agent-profiles.json'), 'utf8')
+    const raw = await readAgentConfigText(join(directory, 'named-agent-profiles.json'))
+    if (raw === null) {
+      return undefined
+    }
+    const parsed: unknown = JSON.parse(raw)
+    if (Array.isArray(parsed)) {
+      return parsed.length ? parsed.filter(isStoredWrapperRow) : undefined
+    }
+    return []
   } catch {
     return []
   }
-  let parsed: unknown
-  try {
-    parsed = JSON.parse(raw)
-  } catch {
-    return []
-  }
-  return Array.isArray(parsed) ? parsed.filter(isStoredWrapperRow) : []
 }
 
 // A login file can be isolated while its CLI still reads a shared skills directory.
 export async function orchestrationProfileRoots(directory: string, home: string) {
   const roots: NonNullable<BundledSkillTargetRequest['profileRoots']> = []
-  const rows = readStoredWrapperRows(directory)
+  const rows = await readStoredWrapperRows(directory)
+  if (!rows) {
+    return undefined
+  }
   for (const row of rows) {
     const agent = row.baseAgent
     if (!row.enabled || !isSkillInstallProviderId(agent)) {

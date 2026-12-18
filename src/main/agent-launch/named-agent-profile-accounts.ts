@@ -9,12 +9,13 @@ import {
   disabledStaticEmail,
   EMPTY_WRAPPER_ENV,
   isPersistableAccountSnapshot,
-  loadPersistedProfileAccountCache,
+  loadAccountEntries,
+  FRESH_CACHE_TTL_MS,
+  type CacheEntry,
   mergeRetainedUsageOnFailure,
-  savePersistedProfileAccountCache,
+  saveAccountEntries,
   syncCachedSnapshotMetadata,
-  unprobedSnapshot,
-  type PersistedProfileAccountEntry
+  unprobedSnapshot
 } from './named-agent-profile-accounts-cache'
 import {
   clearAgyVersionCache,
@@ -30,51 +31,35 @@ import { resolveProfileWrapperEnv } from './named-agent-profile-wrapper-env'
 
 export type { ProfileAccountProbeDeps, ProfileDetailItem }
 
-const FRESH_CACHE_TTL_MS = 10 * 60_000
 const MAX_CONCURRENCY = 2
 
-type CacheEntry = {
-  bindingRevision: string
-  snapshot: AgentProfileAccountSnapshot
-  savedAt: number
-  expiresAt: number
+type AccountCache = {
+  entries: Map<string, CacheEntry>
+  probes: Map<string, { revision: string; promise: Promise<AgentProfileAccountSnapshot> }>
+  invalidated: Map<string, number>
+  ready: Promise<void>
 }
 
-const accountCache = new Map<string, CacheEntry>()
-const inflightProbes = new Map<string, Promise<AgentProfileAccountSnapshot>>()
-let hydratedCacheDirectory: string | null = null
+const caches = new Map<string | undefined, AccountCache>()
 let antigravityProbeTail: Promise<void> = Promise.resolve()
 
-function ensureDiskCacheHydrated(cacheDirectory: string | undefined, now: number): void {
-  if (!cacheDirectory || hydratedCacheDirectory === cacheDirectory) {
-    return
+function accountCacheFor(directory: string | undefined, now: number): AccountCache {
+  const existing = caches.get(directory)
+  if (existing) {
+    return existing
   }
-  accountCache.clear()
-  hydratedCacheDirectory = cacheDirectory
-  const persisted = loadPersistedProfileAccountCache(cacheDirectory, now)
-  for (const [profileId, entry] of persisted) {
-    accountCache.set(profileId, {
-      bindingRevision: entry.bindingRevision,
-      snapshot: entry.snapshot,
-      savedAt: entry.savedAt,
-      expiresAt: entry.savedAt + FRESH_CACHE_TTL_MS
-    })
-  }
+  const entries = new Map<string, CacheEntry>()
+  const ready = directory ? loadAccountEntries(directory, entries, now) : Promise.resolve()
+  const cache: AccountCache = { entries, ready, probes: new Map(), invalidated: new Map() }
+  caches.set(directory, cache)
+  return cache
 }
 
-function persistCache(cacheDirectory: string | undefined, now: number): void {
-  if (!cacheDirectory) {
+async function persistCache(cache: AccountCache, cacheDirectory: string | undefined, now: number) {
+  if (!cacheDirectory || caches.get(cacheDirectory) !== cache) {
     return
   }
-  const persisted = new Map<string, PersistedProfileAccountEntry>()
-  for (const [profileId, entry] of accountCache) {
-    persisted.set(profileId, {
-      bindingRevision: entry.bindingRevision,
-      snapshot: entry.snapshot,
-      savedAt: entry.savedAt
-    })
-  }
-  savePersistedProfileAccountCache(cacheDirectory, persisted, now)
+  await saveAccountEntries(cacheDirectory, cache.entries, now)
 }
 
 function runSerializedAntigravity<T>(task: () => Promise<T>): Promise<T> {
@@ -86,34 +71,42 @@ function runSerializedAntigravity<T>(task: () => Promise<T>): Promise<T> {
   return previous.then(task).finally(release)
 }
 
-export function invalidateProfileAccountCache(profileId?: string, cacheDirectory?: string): void {
-  const now = Date.now()
-  if (cacheDirectory) {
-    ensureDiskCacheHydrated(cacheDirectory, now)
-  }
-  if (profileId) {
-    accountCache.delete(profileId)
-    persistCache(cacheDirectory, now)
+export async function invalidateProfileAccountCache(profileId?: string, cacheDirectory?: string) {
+  if (!cacheDirectory && !profileId) {
+    caches.clear()
+    clearAgyVersionCache()
     return
   }
-  accountCache.clear()
-  hydratedCacheDirectory = null
-  clearAgyVersionCache()
-  if (cacheDirectory) {
-    savePersistedProfileAccountCache(cacheDirectory, new Map(), now)
+  const now = Date.now()
+  const cache = accountCacheFor(cacheDirectory, now)
+  await cache.ready
+  if (profileId) {
+    cache.invalidated.set(profileId, (cache.invalidated.get(profileId) ?? 0) + 1)
+    cache.probes.delete(profileId)
+    cache.entries.delete(profileId)
+  } else {
+    cache.entries.clear()
+    cache.probes.clear()
+    clearAgyVersionCache()
+    const saved = persistCache(cache, cacheDirectory, now)
+    caches.delete(cacheDirectory)
+    return saved
   }
+  await persistCache(cache, cacheDirectory, now)
 }
 
-export function recordProfileAccountUsage(
+export async function recordProfileAccountUsage(
   item: ProfileDetailItem,
   update: { rateLimits: ProviderRateLimits; email?: string | null },
   cacheDirectory?: string,
   now: () => number = Date.now
-): void {
+) {
   const timestamp = now()
-  ensureDiskCacheHydrated(cacheDirectory, timestamp)
+  const cache = accountCacheFor(cacheDirectory, timestamp)
+  await cache.ready
   const profileId = item.binding.profileId
-  const previous = accountCache.get(profileId)
+  cache.probes.delete(profileId)
+  const previous = cache.entries.get(profileId)
   const prevMatch =
     previous && previous.bindingRevision === item.binding.bindingRevision
       ? previous.snapshot
@@ -136,13 +129,13 @@ export function recordProfileAccountUsage(
     probedAt: timestamp,
     isFetching: false
   }
-  accountCache.set(profileId, {
+  cache.entries.set(profileId, {
     bindingRevision: item.binding.bindingRevision,
     snapshot,
     savedAt: timestamp,
     expiresAt: timestamp + FRESH_CACHE_TTL_MS
   })
-  persistCache(cacheDirectory, timestamp)
+  await persistCache(cache, cacheDirectory, timestamp)
 }
 
 export async function probeProfileAccount(
@@ -206,13 +199,14 @@ export async function probeProfileAccount(
 }
 
 async function resolveWithCacheAndInflight(
+  cache: AccountCache,
   item: ProfileDetailItem,
   options: { refresh: boolean; missingOnly: boolean },
   deps: ProfileAccountProbeDeps
 ): Promise<AgentProfileAccountSnapshot> {
   const now = deps.now ?? Date.now
   const profileId = item.binding.profileId
-  const cached = accountCache.get(profileId)
+  const cached = cache.entries.get(profileId)
   const revisionMatches = cached?.bindingRevision === item.binding.bindingRevision
   if (!options.refresh && revisionMatches && cached) {
     if (options.missingOnly || cached.expiresAt > now()) {
@@ -220,37 +214,42 @@ async function resolveWithCacheAndInflight(
     }
   }
 
-  const inflightKey = `${profileId}:${item.binding.bindingRevision}`
-  const existing = inflightProbes.get(inflightKey)
-  if (existing && !options.refresh) {
-    return existing
+  const existing = cache.probes.get(profileId)
+  if (existing?.revision === item.binding.bindingRevision && !options.refresh) {
+    return existing.promise
   }
 
   const previousSnapshot = revisionMatches ? cached?.snapshot : undefined
   const promise = probeProfileAccount(item, deps)
-    .then((rawSnapshot) => {
+    .then(async (rawSnapshot) => {
+      if (
+        cache.probes.get(profileId)?.promise !== promise ||
+        caches.get(deps.cacheDirectory) !== cache
+      ) {
+        return unprobedSnapshot(item)
+      }
       const timestamp = now()
       const merged = mergeRetainedUsageOnFailure(previousSnapshot, rawSnapshot)
       const previousWasPersistable =
         previousSnapshot !== undefined && isPersistableAccountSnapshot(previousSnapshot)
       const currentIsPersistable = isPersistableAccountSnapshot(rawSnapshot)
-      accountCache.set(profileId, {
+      cache.entries.set(profileId, {
         bindingRevision: item.binding.bindingRevision,
         snapshot: merged,
         savedAt: currentIsPersistable ? timestamp : (cached?.savedAt ?? timestamp),
         expiresAt: timestamp + FRESH_CACHE_TTL_MS
       })
       if (currentIsPersistable || !previousWasPersistable) {
-        persistCache(deps.cacheDirectory, timestamp)
+        await persistCache(cache, deps.cacheDirectory, timestamp)
       }
       return merged
     })
     .finally(() => {
-      if (inflightProbes.get(inflightKey) === promise) {
-        inflightProbes.delete(inflightKey)
+      if (cache.probes.get(profileId)?.promise === promise) {
+        cache.probes.delete(profileId)
       }
     })
-  inflightProbes.set(inflightKey, promise)
+  cache.probes.set(profileId, { revision: item.binding.bindingRevision, promise })
   return promise
 }
 
@@ -265,7 +264,9 @@ export async function listAgentProfileAccounts(
   deps: ProfileAccountProbeDeps = {}
 ): Promise<AgentProfileAccountSnapshot[]> {
   const now = deps.now ?? Date.now
-  ensureDiskCacheHydrated(deps.cacheDirectory, now())
+  const cache = accountCacheFor(deps.cacheDirectory, now())
+  const versions = new Map(cache.invalidated)
+  await cache.ready
 
   const filtered = options.profileId
     ? items.filter((item) => item.binding.profileId === options.profileId)
@@ -279,7 +280,7 @@ export async function listAgentProfileAccounts(
       if (!item.enabled) {
         return unprobedSnapshot(item)
       }
-      const cached = accountCache.get(item.binding.profileId)
+      const cached = cache.entries.get(item.binding.profileId)
       if (cached && cached.bindingRevision === item.binding.bindingRevision) {
         return syncCachedSnapshotMetadata(item, cached.snapshot)
       }
@@ -292,8 +293,18 @@ export async function listAgentProfileAccounts(
   const worker = async (): Promise<void> => {
     while (nextIndex < filtered.length) {
       const idx = nextIndex++
+      const item = filtered[idx]!
+      const id = item.binding.profileId
+      if (
+        cache.invalidated.get(id) !== versions.get(id) ||
+        caches.get(deps.cacheDirectory) !== cache
+      ) {
+        results[idx] = unprobedSnapshot(item)
+        continue
+      }
       results[idx] = await resolveWithCacheAndInflight(
-        filtered[idx]!,
+        cache,
+        item,
         {
           refresh: options.refresh === true,
           missingOnly: options.missingOnly === true

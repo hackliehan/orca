@@ -21,7 +21,10 @@ import {
   type AgentSessionStoreRowWrites
 } from './journal-writer-store-row-changes'
 import type { AgentSessionStoreState } from '../../runtime/agent-session/records/agent-session-store-state'
-import { isReadableAgentSessionStoreOperation } from '../../runtime/agent-session/records/agent-session-store-row-rules'
+import {
+  decodeOperationKey,
+  isReadableAgentSessionStoreOperation
+} from '../../runtime/agent-session/records/agent-session-store-row-rules'
 import { JournalSqlScope } from './journal-sql-scope'
 import { JournalSqlStatusContext } from './journal-sql-status-context'
 import { readJournalSqlUsageLimitStopWithdrawal } from './journal-sql-signed-out-continue'
@@ -129,9 +132,11 @@ export function resolveJournalWriterStoreMutation(
   const operationKeys =
     identity.allCallers && identity.operationId !== undefined
       ? db
-          .prepare('SELECT operation_key FROM agent_session_operations WHERE operation_id=?')
+          .prepare(
+            'SELECT hex(operation_key) AS key_hex FROM agent_session_operations WHERE operation_id=?'
+          )
           .all(identity.operationId)
-          .map((row) => String(row.operation_key))
+          .map((row) => decodeOperationKey(row.key_hex))
       : []
   if (identity.operationKey && !operationKeys.includes(identity.operationKey)) {
     operationKeys.push(identity.operationKey)
