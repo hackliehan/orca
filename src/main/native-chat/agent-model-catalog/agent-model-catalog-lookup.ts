@@ -30,13 +30,15 @@ export function createAgentModelCatalogLookup(
     const identity = capture(params)
     const passive = !!params.savedOnly || records.savedOnly
     return {
-      key: JSON.stringify([bindingKey, identity, passive]),
+      key: JSON.stringify([bindingKey, identity, passive, !!params.verifiedOnly]),
       launch: {
         agent: params.agent,
         records,
         workspacePath: params.workspacePath,
         inSessionWorkspace: params.inSessionWorkspace,
         legacy: params.legacy,
+        ...(params.profileBinding ? { profileBinding: params.profileBinding } : {}),
+        verifiedOnly: params.verifiedOnly,
         passive,
         bindingKey,
         identity

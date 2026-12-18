@@ -91,26 +91,24 @@ export async function startLocalWorker(args: {
   const existingWorktree =
     requestedWorktree === 'current' ? `id:${coordinatorWorktreeId}` : requestedWorktree
   const targetLabel = workerStartTargetLabel({ ...args.params, createsWorktree, requestedWorktree })
+  const creationTarget = createsWorktree
+    ? await creationTargetFor(coordinatorWorktreeId)
+    : undefined
   const resolvedLaunch = await resolveLocalWorkerStartLaunch({
     params,
+    owner: !args.callerScope || args.callerScope.kind === 'owner',
     createsWorktree,
     existingWorktree,
     reopensTerminal: followUp?.reopensTerminal,
     targetLabel,
     runtime,
     resolveTarget: async () =>
-      createsWorktree
-        ? { repo: (await creationTargetFor(coordinatorWorktreeId)).repoSelector }
-        : { worktree: existingWorktree }
+      creationTarget ? { repo: creationTarget.repoSelector } : { worktree: existingWorktree }
   })
-  const { agent } = resolvedLaunch
-  const creationTarget = createsWorktree
-    ? await creationTargetFor(coordinatorWorktreeId)
-    : undefined
-  let resolvedWorktree: { id: string; repoId: string } | undefined =
-    await refuseUnmatchedWorkerSelector(targetLabel, () =>
-      resolveExistingWorkerWorkspace(runtime, creationTarget, existingWorktree)
-    )
+  const { agent, profile } = resolvedLaunch
+  let resolvedWorktree = await refuseUnmatchedWorkerSelector(targetLabel, () =>
+    resolveExistingWorkerWorkspace(runtime, creationTarget, existingWorktree)
+  )
   if (terminal) {
     await assertExplicitWorkerUsable({
       runtime,
@@ -144,6 +142,7 @@ export async function startLocalWorker(args: {
     resolvedWorktreeId: resolvedWorktree?.id,
     repoSelector: creationTarget?.repoSelector,
     agent,
+    profileId: profile?.binding.profileId,
     launchReceipt: launch.receipt
   })
   releaseRetriedWorkerTerminal(runtime, db, params)
@@ -194,6 +193,7 @@ export async function startLocalWorker(args: {
       mode,
       parentPermission: args.parentPermission,
       agent,
+      profileBinding: profile?.binding,
       launch,
       effects,
       onStage,

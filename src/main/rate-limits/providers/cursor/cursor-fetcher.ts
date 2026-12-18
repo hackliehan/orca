@@ -123,6 +123,7 @@ async function fetchSummaryWithAuthFallback(
   options: {
     signal?: AbortSignal
     networkProxySettings?: NetworkProxySettings
+    disableAuthFallback?: boolean
   }
 ): Promise<CursorDashboardJsonOutcome> {
   const initialSession = sessionRef.current
@@ -146,7 +147,7 @@ async function fetchSummaryWithAuthFallback(
     }
     rememberRejectedCursorToken(session.token.raw)
     firstRejected ??= outcome
-    if (attempt + 1 >= MAX_AUTH_FALLBACK_ATTEMPTS) {
+    if (options.disableAuthFallback || attempt + 1 >= MAX_AUTH_FALLBACK_ATTEMPTS) {
       sessionRef.current = initialSession
       return firstRejected
     }
@@ -190,6 +191,7 @@ export async function fetchCursorRateLimits(
     authReadResult?: CursorAuthReadResult
     networkProxySettings?: NetworkProxySettings
     retryLinuxKeyringError?: boolean
+    disableAuthFallback?: boolean
   } = {}
 ): Promise<ProviderRateLimits> {
   if (options.retryLinuxKeyringError) {

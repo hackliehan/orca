@@ -25,6 +25,8 @@ import { formatScopedUsageTitle } from './usage-percentage-label'
 import { UsageHeaderRefreshButton, UsageOptionsMenu } from './UsageOptionsMenu'
 import type { UsageMachineView } from './use-usage-host-options'
 import { UsageMachineSwitcher } from './UsageMachineSwitcher'
+import type { AgentProfileAccountSnapshot } from '../../../../../shared/agent-launch/contracts/named-agent-profile-account'
+import { NamedProfileUsageSection } from './NamedProfileUsageSection'
 import { DetailMetric } from './usage-roster-metrics'
 import { formatBlockedUsageReason } from './usage-blocked-reason'
 import { getBlockedUsageWindows } from '../../../../../shared/agent-usage/rate-limits/rate-limit-spent-windows'
@@ -226,7 +228,9 @@ export function UsageRosterPanel({
   onUsageDetails,
   actionsAvailable = true,
   machine,
-  renderRow
+  renderRow,
+  namedProfileAccounts,
+  onRefreshNamedProfile
 }: {
   providers: ProviderRateLimits[]
   display: UsagePercentageDisplay
@@ -248,6 +252,8 @@ export function UsageRosterPanel({
     row: React.ReactNode,
     renderRowWithAction: (action: React.ReactNode) => React.ReactNode
   ) => React.ReactNode
+  namedProfileAccounts?: readonly AgentProfileAccountSnapshot[]
+  onRefreshNamedProfile?: (profileId: string) => void
 }): React.JSX.Element {
   const t = useTranslate()
   const panelId = React.useId()
@@ -363,6 +369,16 @@ export function UsageRosterPanel({
           </DropdownMenuItem>
         )
       })}
+      {namedProfileAccounts && onRefreshNamedProfile ? (
+        <NamedProfileUsageSection
+          accounts={namedProfileAccounts}
+          display={display}
+          statusBarUsageMode={statusBarUsageMode}
+          actionsAvailable={actionsAvailable}
+          onRefreshOne={onRefreshNamedProfile}
+          onOpenSettings={onManageAccounts}
+        />
+      ) : null}
       <div className="border-t border-border/70" />
       <DropdownMenuItem
         disabled={!actionsAvailable}

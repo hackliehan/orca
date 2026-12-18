@@ -1,4 +1,9 @@
 import {
+  namedAgentProfileStore,
+  localProfileDirectory
+} from '../../../../../agent-launch/named-agent-profile-store'
+import { sameAgentProfileBinding } from '../../../../../../shared/agent-launch/contracts/named-agent-profile'
+import {
   supportsSessionAccountUsage,
   type AgentSessionAccountUsage
 } from '../../../../../../shared/agent-session/lifecycle/accounts/agent-session-account-usage'
@@ -98,7 +103,9 @@ const readCodexAccountUsage: SessionAccountUsageReader = async ({
   signal
 }) => {
   // The account the chat's next turn runs on, which a switch moves it to.
-  const accountHome = await host.deps.launchAccountHome?.(saved).catch(() => null)
+  const accountHome = saved.codexProfile
+    ? null
+    : await host.deps.launchAccountHome?.(saved).catch(() => null)
   const record = accountHome ? { ...saved, accountHome } : saved
   try {
     // Capture the adapter read now; usage never enters the conversation's mutation queue.
@@ -109,6 +116,28 @@ const readCodexAccountUsage: SessionAccountUsageReader = async ({
       return { status: 'failed' }
     }
     const result = await read
+    if (saved.codexProfile) {
+      const { binding } = saved.codexProfile
+      const store = namedAgentProfileStore(localProfileDirectory())
+      const row = store
+        .details()
+        .find((item) => item.enabled && sameAgentProfileBinding(item.binding, binding))
+      if (!row || !result.live) {
+        return { status: 'failed' }
+      }
+      const { recordProfileAccountUsage } =
+        await import('../../../../../agent-launch/named-agent-profile-accounts')
+      recordProfileAccountUsage(
+        row,
+        { rateLimits: result.rateLimits, email: result.account?.email ?? null },
+        localProfileDirectory()
+      )
+      return {
+        status: 'ok',
+        account: { kind: 'profile', name: row.name },
+        rateLimits: result.rateLimits
+      }
+    }
     const offer = sessionAccountUsageOffer(
       record,
       runtime.requireStore().getSettings(),
@@ -140,6 +169,33 @@ const READERS: Partial<Record<string, SessionAccountUsageReader>> = {
 }
 
 export async function readSessionAccountUsage(request: Request): Promise<AgentSessionAccountUsage> {
+  const binding = request.record.agentProfile
+  if (binding) {
+    const store = namedAgentProfileStore(localProfileDirectory())
+    const row = (await store.detailsWithStatus()).find(
+      (item) =>
+        item.enabled &&
+        !('digestChanged' in item && item.digestChanged) &&
+        sameAgentProfileBinding(item.binding, binding)
+    )
+    if (!row || row.baseAgent !== request.record.provider) {
+      return { status: 'failed' }
+    }
+    const { listAgentProfileAccounts } =
+      await import('../../../../../agent-launch/named-agent-profile-accounts')
+    const [snapshot] = await listAgentProfileAccounts(
+      [row],
+      {},
+      { cacheDirectory: localProfileDirectory() }
+    )
+    return snapshot?.rateLimits
+      ? {
+          status: 'ok',
+          account: { kind: 'profile', name: row.name },
+          rateLimits: snapshot.rateLimits
+        }
+      : { status: 'failed' }
+  }
   const reader = READERS[request.record.provider]
   if (!reader) {
     return { status: 'failed' }

@@ -75,6 +75,7 @@ export type BundledSkillOp = {
   path: string
   role: 'shared' | 'agent'
   agents: readonly SkillInstallProviderId[]
+  profileIds?: readonly string[]
   observed: BundledSkillObserved
   /** What `write`/`update`/`copy`/`replace`/`link` put at `path`. */
   content?: 'files' | 'link'

@@ -126,7 +126,9 @@ export async function chooseWorkerFollowUpPlacement(
   }
   // Read after any close above, which saves the conversation the pane last reported.
   const session = readWorkerResumeSession(resource && db.getWorkerTerminalResource(resource.id))
-  if (session && isResumableTuiAgent(session.agent)) {
+  const profileResumeSafe =
+    !options.agent?.startsWith('profile:') || Boolean(session?.launchConfig?.profileBinding)
+  if (profileResumeSafe && session && isResumableTuiAgent(session.agent)) {
     const userTab = await userTabHoldingSession(runtime, session)
     return userTab
       ? { delivery: 'follow_up', worktreeId, terminal: userTab }

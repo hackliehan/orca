@@ -1,4 +1,6 @@
+import type { AgentProfileBinding } from '../../../agent-launch/contracts/named-agent-profile'
 export type SleepingAgentLaunchConfig = {
+  profileBinding?: AgentProfileBinding
   agentCommand?: string
   agentArgs: string
   agentEnv: Record<string, string>

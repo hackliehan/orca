@@ -2,6 +2,7 @@ import type { AgentModelCatalogReadRecords } from './agent-model-catalog-running
 import type { AgentModelCatalogReadOperation } from './agent-model-catalog-operation'
 import type { AgentSessionModelCatalogResult } from '../../../shared/agent-session/agent-session-wire'
 import type { AgentSessionAccountHome } from '../../../shared/agent-session/lifecycle/accounts/agent-session-account-home'
+import type { AgentProfileBinding } from '../../../shared/agent-launch/contracts/named-agent-profile'
 import type { AgentSessionRecord } from '../../../shared/agent-session/lifecycle/agent-session-record'
 import type {
   AgentModelCatalogEntry,
@@ -91,4 +92,6 @@ export type AgentModelCatalogReadParams = {
   legacy?: boolean
   /** Old options readers need account-default presentation, never launch or admission proof. */
   legacyOptionsDisplay?: true
+  /** Pre-launch instance catalog read scoped to a named profile binding. */
+  profileBinding?: AgentProfileBinding
 }

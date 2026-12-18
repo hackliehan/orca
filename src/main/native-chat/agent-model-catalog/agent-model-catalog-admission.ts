@@ -8,11 +8,15 @@ export class AgentModelCatalogAdmission {
   private readonly startup = new PrioritySemaphore(2)
   private readonly accounts = new Map<string, AccountAdmission>()
 
-  forAccount(key: string): AgentModelCatalogListingAdmission {
-    return { acquire: (_priority, signal) => this.acquire(key, signal) }
+  forAccount(key: string, priority: () => number = () => 0): AgentModelCatalogListingAdmission {
+    return { acquire: (_priority, signal) => this.acquire(key, priority, signal) }
   }
 
-  private async acquire(key: string, signal?: AbortSignal): Promise<() => void> {
+  private async acquire(
+    key: string,
+    priority: () => number,
+    signal?: AbortSignal
+  ): Promise<() => void> {
     const account = this.accounts.get(key) ?? { slots: new PrioritySemaphore(2), references: 0 }
     this.accounts.set(key, account)
     account.references++
@@ -25,8 +29,8 @@ export class AgentModelCatalogAdmission {
     }
     try {
       // A stalled account must never hold startup capacity while waiting for its own children.
-      releaseAccount = await account.slots.acquire(0, signal)
-      const releaseStartup = await this.startup.acquire(0, signal)
+      releaseAccount = await account.slots.acquire(priority, signal)
+      const releaseStartup = await this.startup.acquire(priority, signal)
       let timer: ReturnType<typeof setTimeout> | undefined
       const yieldStartup = () => {
         clearTimeout(timer)

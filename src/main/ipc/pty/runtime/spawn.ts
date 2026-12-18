@@ -2,6 +2,7 @@ import { runPtySpawn, normalizePtySpawnSessionId } from '../spawn/spawn-operatio
 import { requireAcceptedSpawn } from '../spawn/spawn-outcome'
 import type { PtyRuntimeControllerDeps } from './controller-deps'
 import { prepareRuntimePtySpawn } from './spawn-preflight'
+import { CODEX_WRAPPER_ENV_TO_DELETE } from '../../../agent-launch/named-codex-terminal'
 import { applyAgentLaunchPluginHook } from '../spawn/spawn-agent-launch-plugin-hook'
 import { buildRuntimePtySpawnOptions } from './spawn-options'
 import { commitRuntimePtySpawn } from './spawn-commit'
@@ -29,7 +30,18 @@ export async function spawnPtyFromRuntimeController(
     state: ctx,
     prepare: async () => {
       const planned = ctx.args.command
+      const prevEnv = ctx.args.env
       ctx.args = await applyAgentLaunchPluginHook(ctx.args, deps.runtime)
+      if (args.launchConfig?.profileBinding) {
+        const reservedChanged =
+          ctx.args.env !== prevEnv &&
+          ['HOME', ...CODEX_WRAPPER_ENV_TO_DELETE].some(
+            (key) => ctx.args.env?.[key] !== prevEnv?.[key]
+          )
+        if (ctx.args.command !== planned || reservedChanged) {
+          throw new Error('agent_profile_plugin_override')
+        }
+      }
       // A plugin's own command may not apply the planned options.
       if (ctx.args.command !== planned) {
         launchSessionOptions = undefined

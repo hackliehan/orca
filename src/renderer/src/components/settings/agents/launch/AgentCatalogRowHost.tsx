@@ -1,3 +1,5 @@
+import { NamedCodexSettings } from './NamedCodexSettings'
+import type { CodexProfile } from '@/components/agent/use-named-codex-profiles'
 import { useLayoutEffect, useState } from 'react'
 import { createPortal } from 'react-dom'
 import type { TuiAgent } from '../../../../../../shared/agent-launch/catalog/tui-agent'
@@ -10,8 +12,10 @@ import {
 
 export function AgentCatalogRowHost({
   registry,
+  instances,
   row
 }: {
+  instances?: CodexProfile[]
   registry: Map<TuiAgent, RowHost>
   row: AgentCatalogRowViewProps
 }): React.ReactPortal {
@@ -32,5 +36,13 @@ export function AgentCatalogRowHost({
       })
     }
   }, [host, registry, row.agentId])
-  return createPortal(<AgentCatalogRow {...row} />, host.element, row.agentId)
+  return createPortal(
+    instances ? (
+      <NamedCodexSettings row={row} profiles={instances} />
+    ) : (
+      <AgentCatalogRow {...row} />
+    ),
+    host.element,
+    row.agentId
+  )
 }

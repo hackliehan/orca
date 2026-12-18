@@ -10,6 +10,7 @@ import { useCallback, useLayoutEffect, useMemo, useRef } from 'react'
 import { useAppStore } from '@/store/index'
 import { isAgentCliUpdateAgent } from '../../../../../../../shared/agent-launch/installation/agent-cli-update'
 import { structuredAgentSessionSeedCatalog } from '../../../../../../../shared/agent-session/options/model-catalog/structured-agent-session-seed-catalog'
+import type { AgentSessionModelOption } from '../../../../../../../shared/agent-session/options/model-catalog/agent-session-model-option'
 import type { SessionOptionsSurface } from '../../../../../../../shared/native-chat/input/native-chat-session-options'
 import {
   lockedStructuredAgentSessionOptionSnapshot,
@@ -184,18 +185,76 @@ export function useStructuredAgentSessionOptions(args: StructuredAgentSessionOpt
     }
   }, [agent, target])
   const surfaceCliUpdate = useMemo(() => sessionOptionsCliUpdateFromView(cliUpdate), [cliUpdate])
+  const profileScoped = optionState.profileScoped === true
+  const sessionModels = useMemo<readonly AgentSessionModelOption[] | undefined>(() => {
+    if (
+      !optionState.catalog ||
+      (optionState.catalogSource !== 'host' && optionState.catalogSource !== 'live')
+    ) {
+      return undefined
+    }
+    return optionState.catalog.models.map((row) => {
+      const effortOpt = row.options.find((opt) => opt.id === 'effort')
+      const fastOpt = row.options.find((opt) => opt.id === 'fastMode')
+      const tierOpt = row.options.find((opt) => opt.id === 'serviceTier')
+      return {
+        id: row.id,
+        label: row.label,
+        ...(row.description ? { description: row.description } : {}),
+        ...(row.resolvedModel !== undefined ? { resolvedModel: row.resolvedModel } : {}),
+        isDefault: row.isDefault === true,
+        ...(row.effortsKnown === false ? { effortsKnown: false as const } : {}),
+        efforts:
+          effortOpt?.kind.type === 'select'
+            ? effortOpt.kind.choices.map((c) => ({
+                value: c.value,
+                label: c.label,
+                ...(c.description ? { description: c.description } : {})
+              }))
+            : [],
+        ...(effortOpt?.kind.type === 'select' && effortOpt.kind.defaultValue
+          ? { defaultEffort: effortOpt.kind.defaultValue }
+          : {}),
+        ...(fastOpt?.kind.type === 'boolean'
+          ? { supportsFastMode: true, defaultFastMode: fastOpt.kind.defaultValue }
+          : {}),
+        ...(tierOpt?.kind.type === 'select'
+          ? {
+              serviceTiers: tierOpt.kind.choices
+                .filter((c) => c.value !== 'default')
+                .map((c) => ({
+                  value: c.value,
+                  label: c.label,
+                  ...(c.description ? { description: c.description } : {})
+                }))
+            }
+          : {})
+      }
+    })
+  }, [optionState.catalog, optionState.catalogSource])
   const optionSurface = useMemo<SessionOptionsSurface>(
     () => ({
       getSnapshot: () => optionSnapshot,
       demandModelCatalog,
       checkCliUpdate,
       ...(surfaceCliUpdate ? { cliUpdate: surfaceCliUpdate } : {}),
+      ...(profileScoped ? { profileScoped: true } : {}),
+      ...(sessionModels ? { sessionModels } : {}),
       admits: writer.admits,
       setOption,
       invokeAction: async () => ({ snapshot: optionSnapshot }),
       subscribe: () => () => {}
     }),
-    [setOption, optionSnapshot, demandModelCatalog, checkCliUpdate, writer, surfaceCliUpdate]
+    [
+      setOption,
+      optionSnapshot,
+      demandModelCatalog,
+      checkCliUpdate,
+      writer,
+      surfaceCliUpdate,
+      profileScoped,
+      sessionModels
+    ]
   )
 
   const steerInterrupts =

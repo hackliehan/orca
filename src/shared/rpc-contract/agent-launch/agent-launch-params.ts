@@ -15,6 +15,7 @@ import { FolderWorkspaceCreate } from '../workspaces/folder-workspace-params'
 import { LaunchSourceParam } from './launch-source-param'
 import { TerminalTabIdParam } from '../terminal/agent-session-params'
 import { SessionId } from '../structured-agent-session/structured-agent-session-identifiers'
+import { LocalAgentProfileBinding } from './agent-launch-settings-params'
 import { AgentLaunchAccountEnv } from '../../agent-launch/startup/agent-launch-account-env'
 
 const LaunchAgent = lazyZodSchema(() =>
@@ -32,6 +33,8 @@ const tolerantTabLayoutId = lazyZodSchema(() =>
 export const AgentLaunch = lazyZodSchema(() =>
   z.object({
     agent: LaunchAgent,
+    // Never strip a named selection and run the default account on a legacy entry point.
+    profileBinding: z.never().optional(),
     /** Caller-minted retry identity; optional forever for shipped clients. Never mint after an ambiguous launch:
      * a fresh ID on retry would create another operation instead of replaying. */
     operationId: z
@@ -121,3 +124,25 @@ export type AgentLaunchParams = z.infer<typeof AgentLaunch>
 
 // A distinct method prevents an older receiver from silently dropping the replay requirement.
 export const AgentLaunchReplay = lazyZodSchema(() => AgentLaunch.required({ operationId: true }))
+
+// Only the dedicated method may accept bindings. Reuse and account overrides bypass host resolution.
+export const AgentLaunchNamedProfile = lazyZodSchema(() =>
+  AgentLaunchReplay.pick({
+    operationId: true,
+    surface: true,
+    prompt: true,
+    sessionOptions: true,
+    chatOptions: true,
+    cwd: true,
+    launchSource: true,
+    placement: true,
+    presentation: true
+  })
+    .required({ surface: true })
+    .extend({
+      agent: LaunchAgent,
+      target: z.object({ kind: z.literal('existing'), worktree: z.string().min(1) }).strict(),
+      profileBinding: LocalAgentProfileBinding
+    })
+    .strict()
+)

@@ -1,3 +1,9 @@
+import { launchInstance } from '@/components/agent/instance-launch'
+import {
+  ensureLocalProfilesCatalog,
+  getCachedLocalProfilesCatalog,
+  isLocalMacDesktop
+} from '@/components/agent/use-named-codex-profiles'
 import { pickTuiAgent } from '../../../../../../shared/agent-launch/catalog/tui-agent-selection'
 import { newAgentLaunchesMayOpenChats } from '@/runtime/native-chat/local-sessions/local-structured-chats'
 import { acquireAgentLaunchChoices } from '../../../agent-session/launch/inventory/host-chat-program-acquisition'
@@ -27,6 +33,14 @@ import type { AgentLaunchPreferences } from '@/runtime/agent-launch-settings/hos
 
 type DefaultChatHost = { target: AgentDetectionTarget; preferences: AgentLaunchPreferences }
 
+function isLocalWorktreeTarget(state: AppState, worktreeId: string): boolean {
+  return (
+    isLocalMacDesktop() &&
+    parseAgentDetectionTargetKey(getContextualAgentDetectionTargetKeyForWorktree(state, worktreeId))
+      ?.kind === 'local'
+  )
+}
+
 /** Share the host between wait/open; undefined means the workspace opens a shell regardless of agent inventory. */
 function defaultChatHost(state: AppState, worktreeId: string): DefaultChatHost | undefined {
   // Why the owner's copy: a paired host keeps its own default agent.
@@ -45,6 +59,9 @@ function defaultChatHost(state: AppState, worktreeId: string): DefaultChatHost |
 
 export function emptyWorkspaceDefaultChatAwaitsDetection(worktreeId: string): boolean {
   const state = useAppStore.getState()
+  if (isLocalWorktreeTarget(state, worktreeId)) {
+    return !getCachedLocalProfilesCatalog().loaded
+  }
   const host = defaultChatHost(state, worktreeId)
   const detected = host && readDetectedAgentsForTarget(state, host.target)
   const workspace = worktreeLaunchWorkspace(worktreeId)
@@ -57,6 +74,10 @@ export function emptyWorkspaceDefaultChatAwaitsDetection(worktreeId: string): bo
 
 export async function loadEmptyWorkspaceDefaultChatDetection(worktreeId: string): Promise<void> {
   const state = useAppStore.getState()
+  if (isLocalWorktreeTarget(state, worktreeId)) {
+    await ensureLocalProfilesCatalog().catch(() => null)
+    return
+  }
   const host = defaultChatHost(state, worktreeId)
   if (!host) {
     return
@@ -76,6 +97,37 @@ export function openDefaultAgentChatInEmptyWorkspace(
   initialCwd?: string
 ): { primaryTabId: string | null } | null {
   const state = useAppStore.getState()
+  if (isLocalWorktreeTarget(state, worktreeId)) {
+    if (!newAgentLaunchesMayOpenChats(state.settings)) {
+      return null
+    }
+    const snapshot = getCachedLocalProfilesCatalog()
+    if (snapshot.loaded && snapshot.defaultProfileId) {
+      const profile = snapshot.profiles.find(
+        (item) => item.binding.profileId === snapshot.defaultProfileId && item.enabled
+      )
+      if (
+        !profile ||
+        !profile.supportsChat ||
+        (profile.preferences?.opensAs ?? 'chat') !== 'chat'
+      ) {
+        return null
+      }
+      void launchInstance(
+        profile,
+        worktreeId,
+        undefined,
+        'chat',
+        initialCwd ? { cwd: initialCwd } : undefined
+      ).then((launched) => {
+        if (!launched) {
+          seedShell()
+        }
+      })
+      return { primaryTabId: null }
+    }
+    return null
+  }
   const host = defaultChatHost(state, worktreeId)
   if (!host) {
     return null

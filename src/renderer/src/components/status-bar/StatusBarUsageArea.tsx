@@ -9,6 +9,7 @@ import {
 import { useTranslate } from '@/i18n/use-translate'
 import { cn } from '@/lib/class-names'
 import { UsageRosterPanel } from './usage/UsageRosterPanel'
+import { ProfileStatusBarChips } from './usage/ProfileStatusBarChips'
 import { STATUS_BAR_CONTEXT_MENU_EXEMPT_PROPS } from './composition/status-bar-context-menu-policy'
 import { StatusBarUsageEmptyCta } from './usage/StatusBarUsageEmptyCta'
 import { StatusBarUsageChangeNotices } from './usage/StatusBarUsageChangeNotices'
@@ -34,6 +35,7 @@ import { useUsageRowWidths } from './composition/use-usage-row-widths'
 import { UsageUnitLabel, usageChipShowsPercentage } from './usage/usage-unit-label'
 import type { useStatusBarController } from './composition/use-status-bar-controller'
 import { isOwnerNotSetUpPlaceholder } from './usage/owner-usage-rate-limits'
+import { useNamedProfileAccounts } from '@/components/agent/use-named-profile-accounts'
 
 type StatusBarController = NonNullable<ReturnType<typeof useStatusBarController>>
 
@@ -46,22 +48,22 @@ export function StatusBarUsageArea({
   const t = useTranslate()
   const [usageAreaRef, usageWidths] = useUsageRowWidths()
   const {
-    anyFetching,
+    anyFetching: hostAnyFetching,
     anyVisible,
     canSignInFromUsageRow,
     handleManageAccounts,
     handleOpenProviderAccounts,
-    handleRefresh,
+    handleRefresh: hostHandleRefresh,
     handleRefreshProvider,
     handleUsageDetails,
     handleUsageMenuOpenChange,
-    hasVisibleUsageMeters,
+    hasVisibleUsageMeters: hostHasVisibleUsageMeters,
     isEmptyUsageState,
     isProviderRefreshing,
-    isRefreshing,
+    isRefreshing: hostIsRefreshing,
     ownerUsage,
     remoteOwner,
-    rosterProviders,
+    rosterProviders: hostRosterProviders,
     showEmptyUsageCta,
     statusBarUsageMode,
     usageMachine,
@@ -70,6 +72,17 @@ export function StatusBarUsageArea({
     usageMenuOpen,
     usagePercentageDisplay
   } = controller
+  // Read persisted usage on startup without probing; only fetch unprobed instances when opened.
+  const profileAccounts = useNamedProfileAccounts(
+    remoteOwner === null,
+    usageMenuOpen ? 'missing-only' : 'cache-only'
+  )
+  const profileMenu = profileAccounts.active
+  const rosterProviders = profileMenu ? [] : hostRosterProviders
+  const hasVisibleUsageMeters = !profileMenu && hostHasVisibleUsageMeters
+  const isRefreshing = profileMenu ? profileAccounts.refreshing : hostIsRefreshing
+  const anyFetching = profileMenu ? profileAccounts.refreshing : hostAnyFetching
+  const handleRefresh = profileMenu ? profileAccounts.refreshAll : hostHandleRefresh
   const levelMode = (level: number) =>
     USAGE_ROW_LEVELS[level]?.tightestOnly ? 'compact' : statusBarUsageMode
   const chipFacts: UsageChipFacts[] = rosterProviders.map((p) => ({
@@ -106,15 +119,15 @@ export function StatusBarUsageArea({
       data-usage-area=""
       className={cn(
         'relative flex flex-1 items-center overflow-clip [overflow-clip-margin:3px] text-[11px]',
-        hasVisibleUsageMeters ? 'min-w-16' : 'min-w-0'
+        hasVisibleUsageMeters || profileMenu ? 'min-w-16' : 'min-w-0'
       )}
     >
       <div data-usage-row="" className="flex shrink-0 items-center gap-3">
-        {isEmptyUsageState ? (
+        {isEmptyUsageState && !profileMenu ? (
           showEmptyUsageCta ? (
             <StatusBarUsageEmptyCta remoteOwner={remoteOwner} />
           ) : null
-        ) : usageSurface === 'menu' ? (
+        ) : usageSurface === 'menu' || profileMenu ? (
           <StatusBarUsageChangeNotices hasVisibleUsageMeters={hasVisibleUsageMeters}>
             <DropdownMenu
               open={usageMenuOpen}
@@ -140,7 +153,13 @@ export function StatusBarUsageArea({
                   ) : null}
                   {showUnitLabel ? <UsageUnitLabel display={usagePercentageDisplay} /> : null}
                   {/* A picked machine with no usage still needs something to click. */}
-                  {rosterProviders.length === 0 ? (
+                  {profileMenu ? (
+                    <ProfileStatusBarChips
+                      accounts={profileAccounts.accounts}
+                      display={usagePercentageDisplay}
+                      compact={compactBar}
+                    />
+                  ) : rosterProviders.length === 0 ? (
                     <span className="text-muted-foreground">
                       {t('auto.components.status.bar.UsageRosterPanel.title', 'Usage')}
                     </span>
@@ -203,6 +222,8 @@ export function StatusBarUsageArea({
                   isRefreshing={isRefreshing || anyFetching}
                   onRefresh={handleRefresh}
                   isProviderRefreshing={isProviderRefreshing}
+                  namedProfileAccounts={profileMenu ? profileAccounts.accounts : undefined}
+                  onRefreshNamedProfile={(profileId) => void profileAccounts.refreshOne(profileId)}
                   onRefreshProvider={(provider) => void handleRefreshProvider(provider)}
                   onOpenProvider={handleOpenProviderAccounts}
                   onSignIn={handleOpenProviderAccounts}
@@ -264,7 +285,9 @@ export function StatusBarUsageArea({
             </DropdownMenu>
           </StatusBarUsageChangeNotices>
         ) : null}
-        {anyVisible && !isEmptyUsageState && (
+        {(profileMenu
+          ? profileAccounts.accounts.some((item) => item.enabled)
+          : anyVisible && !isEmptyUsageState) && (
           <Tooltip>
             <TooltipTrigger asChild>
               <button

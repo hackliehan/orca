@@ -35,7 +35,11 @@ import type { AcpLaunchSpec } from '../launch/acp-launch-contract'
 import { checkAcpLaunchVersion } from '../launch/acp-launch-version'
 import { prepareAcpListingAccount } from './acp-listing-account'
 import { acpLaunchSpecForAccount } from '../launch/acp-launch-command'
-import { acpProcessCwd, type AcpLaunchInvocationDeps } from '../launch/acp-launch-invocation'
+import {
+  type instanceInvocation,
+  acpProcessCwd,
+  type AcpLaunchInvocationDeps
+} from '../launch/acp-launch-invocation'
 import { resolveAcpLaunchInvocation } from '../launch/acp-structured-launch-resolution'
 import {
   readSessionModels,
@@ -44,7 +48,7 @@ import {
   type AcpReadSessionModelsResult
 } from './acp-listing-session-models'
 import { AcpAgentExitedError } from '../transport/acp-errors'
-import { signedOutAsUnavailable } from './acp-listing-signed-out'
+import { bindAcpCatalogProbe } from './acp-catalog-probe-binding'
 import { cleanupAcpListingSession } from './acp-listing-session-discard'
 import { sealSharedToolProcessChild } from '../../runtime/agent-session/environment/structured-session-child-env'
 import { usesModelSpecificAcpEfforts } from '../../../shared/agent-session/options/model-catalog/agent-model-catalog-ownership'
@@ -72,11 +76,12 @@ export function createAcpModelCatalogProbe(
     accountHome: Parameters<AgentModelCatalogProbe>[0],
     workspace: string,
     lookup: AgentModelCatalogLookup = 'recover',
-    operation?: StructuredAgentResolutionOperation
+    operation?: StructuredAgentResolutionOperation,
+    instanceLaunch?: Awaited<ReturnType<typeof instanceInvocation>>
   ) => {
     assertStructuredAgentResolutionCurrent(operation)
     // A host install can list differently from Orca's managed one, so the account picks the spec.
-    const accountSpec = acpLaunchSpecForAccount(agentSpec, accountHome)
+    const accountSpec = instanceLaunch?.spec ?? acpLaunchSpecForAccount(agentSpec, accountHome)
     const discovery = accountSpec.modelDiscovery
     if (discovery.kind === 'unavailable') {
       throw new Error(discovery.reason)
@@ -84,7 +89,8 @@ export function createAcpModelCatalogProbe(
     // Start in home; only explicit chat-folder discovery reads project config.
     const cwd = deps.homePath ?? homedir()
     const { command, prefixArgs, env, envToDelete, antigravityChatAuth, spec } =
-      await resolveAcpLaunchInvocation(accountSpec, accountHome, {
+      instanceLaunch ??
+      (await resolveAcpLaunchInvocation(accountSpec, accountHome, {
         ...deps,
         ...(lookup !== 'recover'
           ? {
@@ -94,7 +100,7 @@ export function createAcpModelCatalogProbe(
           : {}),
         operation,
         resolveWorkingDirectory: () => cwd
-      })
+      }))
     assertStructuredAgentResolutionCurrent(operation)
     const { inputStamp, configEffortsInput } = await acpModelCatalogStampWithConfig(spec, {
       command,
@@ -294,20 +300,5 @@ export function createAcpModelCatalogProbe(
       }
     }
   }
-  const probe: AgentModelCatalogProbe = (home, options) =>
-    resolve(home, options?.workspacePath ?? '', 'recover', options?.operation).then((resolved) =>
-      resolved
-        .run(options?.signal, options?.operation, options?.selectedModels, options?.publish)
-        .catch(signedOutAsUnavailable(agentSpec.dialect, resolved.answerSignIn))
-    )
-  return Object.assign(probe, {
-    resolve: async (...args: Parameters<typeof resolve>) => {
-      const { answerSignIn, ...resolved } = await resolve(...args)
-      return {
-        ...resolved,
-        run: (...runArgs: Parameters<typeof resolved.run>) =>
-          resolved.run(...runArgs).catch(signedOutAsUnavailable(agentSpec.dialect, answerSignIn))
-      }
-    }
-  })
+  return bindAcpCatalogProbe(agentSpec, deps, resolve)
 }

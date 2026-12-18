@@ -46,6 +46,8 @@ import type {
   AgentModelCatalogLookup
 } from '../../../native-chat/agent-model-catalog/agent-model-catalog-discovery'
 import type { AgentModelCatalogSuccess } from '../../../native-chat/agent-model-catalog/agent-model-catalog-entry'
+import { checkCodexProfile } from '../../../agent-launch/named-codex-chat'
+import { bindCodexCatalogProbe, type CodexInstanceProbeLaunch } from './codex-catalog-probe-binding'
 
 export type CodexModelCatalogProbeDeps = CodexStructuredInvocationDeps & {
   /** Saved preference reads must not attempt CLI recovery. */
@@ -78,28 +80,46 @@ export function createCodexModelCatalogProbe(
     cwd?: string,
     lookup: AgentModelCatalogLookup = 'recover',
     operation?: StructuredAgentResolutionOperation,
-    launchDirectory = cwd
+    launchDirectory = cwd,
+    instanceLaunch?: CodexInstanceProbeLaunch
   ) => {
     assertStructuredAgentResolutionCurrent(operation)
-    const accountHomePath = requireLegacyAgentSessionAccountHome(accountHome).path
-    const overlay = overlayEnvironmentVariables({}, deps.resolveEnv?.(), process.platform)
-    const readEnvironment =
-      lookup !== 'recover'
-        ? (deps.resolveSavedEnvironment ?? deps.resolveEnvironment)
-        : deps.resolveEnvironment
-    const { command, prefixArgs, environment } = await resolveCodexStructuredInvocation({
-      ...deps,
-      operation,
-      resolveEnvironment: async () =>
-        overlayEnvironmentVariables((await readEnvironment?.()) ?? {}, overlay, process.platform),
-      ...(lookup === 'recover' ? {} : { refreshEnvironmentAfterMiss: undefined }),
-      ...(launchDirectory ? { resolveWorkingDirectory: () => launchDirectory } : {})
-    })
-    assertStructuredAgentResolutionCurrent(operation)
-    const userArgs = [
-      ...prefixArgs,
-      ...(cwd ? codexStructuredLaunchArgs((await deps.resolveLaunchArgs?.()) ?? []) : [])
-    ]
+    const accountHomePath =
+      instanceLaunch?.accountHomePath ?? requireLegacyAgentSessionAccountHome(accountHome).path
+    let command: string
+    let prefixArgs: string[]
+    let userArgs: string[]
+    let environment: NodeJS.ProcessEnv | undefined
+    let overlayEntries: [string, string][] = []
+    if (instanceLaunch) {
+      command = instanceLaunch.command
+      prefixArgs = instanceLaunch.prefixArgs
+      userArgs = instanceLaunch.userArgs
+      environment = instanceLaunch.env
+    } else {
+      const overlay = overlayEnvironmentVariables({}, deps.resolveEnv?.(), process.platform)
+      overlayEntries = Object.entries(overlay).sort()
+      const readEnvironment =
+        lookup !== 'recover'
+          ? (deps.resolveSavedEnvironment ?? deps.resolveEnvironment)
+          : deps.resolveEnvironment
+      const invocation = await resolveCodexStructuredInvocation({
+        ...deps,
+        operation,
+        resolveEnvironment: async () =>
+          overlayEnvironmentVariables((await readEnvironment?.()) ?? {}, overlay, process.platform),
+        ...(lookup === 'recover' ? {} : { refreshEnvironmentAfterMiss: undefined }),
+        ...(launchDirectory ? { resolveWorkingDirectory: () => launchDirectory } : {})
+      })
+      assertStructuredAgentResolutionCurrent(operation)
+      command = invocation.command
+      prefixArgs = invocation.prefixArgs
+      environment = invocation.environment
+      userArgs = [
+        ...prefixArgs,
+        ...(cwd ? codexStructuredLaunchArgs((await deps.resolveLaunchArgs?.()) ?? []) : [])
+      ]
+    }
     // A command line that may name files relative to the chat's folder runs there, with that
     // folder untrusted so its project config never replaces the account's list. No root markers
     // keep Codex from reading a repo above the listing's folder, unless managed config sets its own.
@@ -113,13 +133,12 @@ export function createCodexModelCatalogProbe(
     ]
     assertStructuredAgentResolutionCurrent(operation)
     // The listing runs from the account folder; relative PATH entries still mean the chat's folder.
-    const env = {
-      ...(launchDirectory
-        ? envWithPathRelativeTo(definedEnv(environment), launchDirectory)
-        : definedEnv(environment)),
-      CODEX_HOME: accountHomePath
-    }
+    const baseEnv = launchDirectory
+      ? envWithPathRelativeTo(definedEnv(environment), launchDirectory)
+      : definedEnv(environment)
+    const env = instanceLaunch ? baseEnv : { ...baseEnv, CODEX_HOME: accountHomePath }
     const sourceHome =
+      accountHomePath &&
       resolvePath(accountHomePath) === resolvePath(resolveOrcaManagedCodexHomePath())
         ? getSystemCodexHomePath()
         : accountHomePath
@@ -129,19 +148,21 @@ export function createCodexModelCatalogProbe(
         prefixArgs,
         cwd: listIn ?? process.cwd(),
         env: launchDirectory ? envWithPathRelativeTo(env, launchDirectory) : env,
-        configFiles: [join(sourceHome, 'config.toml')],
-        // Codex resolves the catalog file against config.toml's folder and reads it at launch.
-        // Its `~` is $HOME on POSIX but the profile folder on Windows, where HOME is ignored.
+        configFiles: sourceHome ? [join(sourceHome, 'config.toml')] : [],
         referencedFileFor: (bytes) => {
           const path = readCodexTopLevelString(bytes.toString('utf8'), 'model_catalog_json')
           const home = process.platform === 'win32' ? homedir() : (environment?.HOME ?? homedir())
-          return path ? resolvePath(sourceHome, expandLeadingHomePath(path, home)) : undefined
+          return path && sourceHome
+            ? resolvePath(sourceHome, expandLeadingHomePath(path, home))
+            : undefined
         },
-        credentialFiles: [...new Set([sourceHome, accountHomePath])].map((home) =>
-          join(home, 'auth.json')
-        )
+        credentialFiles: sourceHome
+          ? [...new Set([sourceHome, accountHomePath].filter(Boolean))].map((home) =>
+              join(home, 'auth.json')
+            )
+          : []
       }),
-      identity: { command, args, cwd: listIn, overlay: Object.entries(overlay).sort() },
+      identity: { command, args, cwd: listIn, overlay: overlayEntries },
       run: async (
         signal?: AbortSignal,
         runOperation = operation,
@@ -150,7 +171,9 @@ export function createCodexModelCatalogProbe(
       ): Promise<AgentModelCatalogSuccess> => {
         assertStructuredAgentResolutionCurrent(runOperation)
         signal?.throwIfAborted()
-        await deps.prepareHome?.(accountHomePath)
+        if (!instanceLaunch) {
+          await deps.prepareHome?.(accountHomePath)
+        }
         assertStructuredAgentResolutionCurrent(runOperation)
         signal?.throwIfAborted()
         const run = deps.runSession ?? runCodexAppServerSession
@@ -175,7 +198,7 @@ export function createCodexModelCatalogProbe(
             ...(unavailable ? { unavailable } : {})
           }
         }
-        const cacheBefore = await readCodexModelsCacheStat(accountHomePath)
+        const cacheBefore = accountHomePath ? await readCodexModelsCacheStat(accountHomePath) : null
         assertStructuredAgentResolutionCurrent(runOperation)
         signal?.throwIfAborted()
         const { listing, unavailable, accountKnown, accountRead } = await run(
@@ -185,10 +208,17 @@ export function createCodexModelCatalogProbe(
             ...(listIn ? { cwd: listIn } : {}),
             cliPath: command,
             env,
+            ...(instanceLaunch ? { envToDelete: instanceLaunch.envToDelete } : {}),
             timeoutMs: null,
             ...(signal ? { signal } : {})
           },
           async (rpc) => {
+            if (instanceLaunch && instanceLaunch.codexProfile.accountDigest) {
+              await checkCodexProfile(rpc, instanceLaunch.codexProfile, {
+                init: rpc.initializeResult,
+                home: instanceLaunch.accountHomePath
+              })
+            }
             observeCodexCatalogCliVersion(
               { command, prefixArgs, cwd: listIn ?? launchDirectory ?? process.cwd() },
               rpc.initializeResult
@@ -259,7 +289,7 @@ export function createCodexModelCatalogProbe(
           }
           throw new Error('codex app-server listed no models')
         }
-        const cacheAfter = await readCodexModelsCacheStat(accountHomePath)
+        const cacheAfter = accountHomePath ? await readCodexModelsCacheStat(accountHomePath) : null
         assertStructuredAgentResolutionCurrent(runOperation)
         const offlineFallback = isCodexOfflineBundledFallback({
           accountRead,
@@ -276,20 +306,5 @@ export function createCodexModelCatalogProbe(
       }
     }
   }
-  return Object.assign<
-    AgentModelCatalogProbe,
-    Pick<AgentModelCatalogProbe, 'resolve' | 'resolveLegacy'>
-  >(
-    async (home, options) =>
-      (await resolve(home, options?.cwd ?? process.cwd(), 'recover', options?.operation)).run(
-        options?.signal,
-        options?.operation,
-        options?.selectedModels,
-        options?.publish
-      ),
-    {
-      resolve,
-      resolveLegacy: (home, operation, lookup) => resolve(home, undefined, lookup, operation)
-    }
-  )
+  return bindCodexCatalogProbe(deps.resolveEnvironment, resolve)
 }

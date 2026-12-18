@@ -20,9 +20,11 @@ export type BundledSkillTargetRoot = {
   /** Real path, resolved through the nearest existing ancestor. */
   realPath: string
   agents: SkillInstallProviderId[]
+  profileIds?: string[]
 }
 
 export type BundledSkillTargetRequest = {
+  profileRoots?: { path: string; agent: SkillInstallProviderId; profileId: string }[]
   /** Resolved by `resolveSkillInstallDestination` from the runtime's install authority. */
   destination: Pick<
     ResolvedSkillInstallDestination,
@@ -76,8 +78,9 @@ export async function resolveBundledSkillTargets(
   const workspaceRealPath =
     scope === 'workspace' ? await resolveBundledSkillRealPath(filesystem, scopeRoot) : null
   const sharedPath = join(scopeRoot, '.agents', 'skills')
-  const candidates: { role: 'shared' | 'agent'; path: string; agents: SkillInstallProviderId[] }[] =
-    [{ role: 'shared', path: sharedPath, agents: [] }]
+  const candidates: Omit<BundledSkillTargetRoot, 'realPath'>[] = [
+    { role: 'shared', path: sharedPath, agents: [] }
+  ]
   for (const destination of resolveSkillProviderDestinations({
     scope,
     homeDirectory,
@@ -98,6 +101,17 @@ export async function resolveBundledSkillTargets(
     candidates.push({ role: 'agent', path: destination.rootPath, agents: [destination.provider] })
   }
 
+  const homeRealPath = request.profileRoots?.length
+    ? await resolveBundledSkillRealPath(filesystem, homeDirectory)
+    : null
+  for (const root of request.profileRoots ?? []) {
+    candidates.push({
+      role: 'agent',
+      path: root.path,
+      agents: [root.agent],
+      profileIds: [root.profileId]
+    })
+  }
   const roots = new Map<string, BundledSkillTargetRoot>()
   const semantics = nativeSkillPathSemantics()
   for (const candidate of candidates) {
@@ -109,9 +123,19 @@ export async function resolveBundledSkillTargets(
     ) {
       continue
     }
+    if (
+      candidate.profileIds &&
+      homeRealPath &&
+      !skillPathInside(homeRealPath, realPath, semantics)
+    ) {
+      continue
+    }
     const existing = roots.get(bundledSkillPathKey(realPath))
     if (existing) {
-      existing.agents.push(...candidate.agents)
+      existing.agents = [...new Set([...existing.agents, ...candidate.agents])]
+      if (candidate.profileIds) {
+        existing.profileIds = [...(existing.profileIds ?? []), ...candidate.profileIds]
+      }
       continue
     }
     roots.set(bundledSkillPathKey(realPath), { ...candidate, realPath })

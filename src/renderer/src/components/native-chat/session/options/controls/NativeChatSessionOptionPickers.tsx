@@ -4,6 +4,7 @@ import { Popover, PopoverContent } from '@/components/ui/popover'
 import { useTranslate } from '@/i18n/use-translate'
 import { useUiLanguageRevision } from '@/i18n/use-ui-language-revision'
 import { sortNativeChatSessionOptions } from '../../../../../../../shared/native-chat/input/session-options/native-chat-session-option-snapshot'
+import type { AgentSessionModelOption } from '../../../../../../../shared/agent-session/options/model-catalog/agent-session-model-option'
 import {
   sessionOptionDispatchUnconfirmed,
   type SessionOptionDescriptor,
@@ -65,18 +66,12 @@ function withPendingValue(
   }
   const { kind } = descriptor
   if (kind.type === 'select' && typeof pending.value === 'string') {
-    return {
-      ...descriptor,
-      valueSource: 'dispatched',
-      kind: { ...kind, currentValue: pending.value }
-    }
+    const updated = { ...kind, currentValue: pending.value }
+    return { ...descriptor, valueSource: 'dispatched', kind: updated }
   }
   if (kind.type === 'boolean' && typeof pending.value === 'boolean') {
-    return {
-      ...descriptor,
-      valueSource: 'dispatched',
-      kind: { ...kind, currentValue: pending.value }
-    }
+    const updated = { ...kind, currentValue: pending.value }
+    return { ...descriptor, valueSource: 'dispatched', kind: updated }
   }
   return descriptor
 }
@@ -85,6 +80,8 @@ function SessionOptionPopover(props: {
   demandModelCatalog?: () => void
   checkCliUpdate?: () => void
   cliUpdate?: SessionOptionsCliUpdate
+  profileScoped?: boolean
+  sessionModels?: readonly AgentSessionModelOption[]
   model: SessionOptionDescriptor
   options: readonly SessionOptionDescriptor[]
   isWorking: boolean
@@ -304,6 +301,8 @@ function SessionOptionPopover(props: {
               options={options}
               pendingIds={pendingIds}
               cliUpdate={props.cliUpdate}
+              profileScoped={props.profileScoped}
+              sessionModels={props.sessionModels}
               onActiveCliUpdated={demandModelCatalog}
               onSetOption={set}
               onClose={() => setOpen(false)}
@@ -396,6 +395,8 @@ function NativeChatSessionOptionPickersInner({
         demandModelCatalog={surface.demandModelCatalog}
         checkCliUpdate={surface.checkCliUpdate}
         cliUpdate={surface.cliUpdate}
+        profileScoped={surface.profileScoped}
+        sessionModels={surface.sessionModels}
         model={model}
         options={options}
         isWorking={isWorking}

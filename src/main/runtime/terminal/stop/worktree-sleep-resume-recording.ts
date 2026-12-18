@@ -1,3 +1,7 @@
+import {
+  sameAgentProfileBinding,
+  type AgentProfileBinding
+} from '../../../../shared/agent-launch/contracts/named-agent-profile'
 import type { TerminalIdentityReadContext } from '../query/terminal-identity-read-context'
 import type { WorkspaceSessionPartitionId } from '../../../../shared/workspace-session/teammate-homes-session-partition'
 import { sleepingRecordsEquivalentIgnoringCaptureTime } from '../../../../shared/agent-session/lifecycle/resume/agent-resume-record-equivalence'
@@ -169,6 +173,26 @@ export abstract class OrcaRuntimeWithWorktreeSleepResumeRecording extends OrcaRu
   /** Main's word on the Orca launch running in this pane now; the one check every saved note passes. */
   getLaunchStatementForPaneKey: PaneLaunchConfigOf = (paneKey, agent) =>
     launchStatement(this.getPtyRecordForPaneKey(paneKey), agent)
+  getInstanceStatement(paneKey: string) {
+    const pty = this.getPtyRecordForPaneKey(paneKey)
+    return launchStatement(
+      pty,
+      pty?.launchEvidence?.kind === 'held' ? pty.launchEvidence.agent : null
+    )
+  }
+
+  hasNamedTerminal(binding: AgentProfileBinding): boolean {
+    for (const pty of this.ptysById.values()) {
+      const current = launchStatement(
+        pty,
+        pty.launchEvidence?.kind === 'held' ? pty.launchEvidence.agent : null
+      )?.profileBinding
+      if (current && sameAgentProfileBinding(binding, current)) {
+        return true
+      }
+    }
+    return false
+  }
 
   /** The same word for a pane whose PTY the caller already resolved. */
   getLaunchStatementForPty(ptyId: string, agent: string | null | undefined) {

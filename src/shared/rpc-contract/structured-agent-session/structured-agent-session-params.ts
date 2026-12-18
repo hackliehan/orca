@@ -10,6 +10,7 @@ import {
 import { AGENT_SESSION_THREAD_GOAL_OBJECTIVE_MAX_LENGTH } from '../../agent-session/thread-goals/agent-session-thread-goal-wire'
 import { MutationEnvelope } from './structured-agent-session-mutation-envelope'
 import { lazyZodSchema } from '../../schema/lazy-zod-schema'
+import { LocalAgentProfileBinding } from '../agent-launch/agent-launch-settings-params'
 import { isTextSearchQueryTooLarge } from '../../text-search/text-match-ranges'
 import {
   CreateIntentParams,
@@ -145,7 +146,8 @@ export const ModelCatalogParams = lazyZodSchema(() =>
     savedOnly: z.boolean().optional(),
     // Lists the agent's catalog again first; gate on the relist capability for the same reason.
     relist: z.literal(true).optional(),
-    selectedModel: Identifier('Invalid selected model').optional()
+    selectedModel: Identifier('Invalid selected model').optional(),
+    profileBinding: LocalAgentProfileBinding.optional()
   })
 )
 

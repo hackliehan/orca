@@ -105,7 +105,8 @@ export function useQuickCreationExecution(input: QuickCreationExecutionInput) {
         trimmedNote
       } = prepared
 
-      const promptLinkedWorkItem = agent === null ? null : submitLinkedWorkItem
+      const promptLinkedWorkItem =
+        agent === null && !options?.onInstanceReady ? null : submitLinkedWorkItem
 
       const { prompt: quickPrompt, draftPrompt: quickDraftPrompt } =
         resolveQuickCreateLinkedWorkItemPrompt(promptLinkedWorkItem, trimmedNote)
@@ -251,6 +252,7 @@ export function useQuickCreationExecution(input: QuickCreationExecutionInput) {
         note: trimmedNote,
         startupPlan: quickStartup.startupPlan,
         quickPrompt,
+        onInstanceReady: options?.onInstanceReady,
         launchDraftPrompt: quickDraftPrompt,
         promptDelivery,
         quickTelemetry: quickStartup.telemetry,
@@ -273,12 +275,9 @@ export function useQuickCreationExecution(input: QuickCreationExecutionInput) {
       } else {
         runBackgroundWorktreeCreation(request)
       }
-
-      // The composer already closed at handoff; closing again could dismiss a newer modal.
       if (handoff?.isHandedOff()) {
         return
       }
-
       if (createMultiple) {
         resetForNextCreate()
       } else {

@@ -13,7 +13,14 @@ import type { AgentModelCatalogStore } from './agent-model-catalog-store'
 
 export type AgentModelCatalogRecord = Pick<
   AgentSessionRecord,
-  'sessionId' | 'provider' | 'providerHandleChain' | 'accountHome' | 'location' | 'launchDirectory'
+  | 'sessionId'
+  | 'agentProfile'
+  | 'codexProfile'
+  | 'provider'
+  | 'providerHandleChain'
+  | 'accountHome'
+  | 'location'
+  | 'launchDirectory'
 >
 
 export type AgentModelCatalogWorkspaceDeps = {

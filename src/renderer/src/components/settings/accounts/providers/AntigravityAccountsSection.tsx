@@ -42,7 +42,12 @@ import { useAgyAccountList } from '@/runtime/provider-accounts/sign-in/agy-accou
 import { ACCOUNTS_SECTION_IDS } from '../accounts-search'
 import type { AccountsPanePaused } from '../accounts-pane-types'
 import { runAntigravityAccountRename } from './antigravity-account-rename-runner'
-import { agyAccountSearchText, agyAccountView, agyCurrentLabel } from './antigravity-account-view'
+import {
+  agyAccountDescription,
+  agyAccountSearchText,
+  agyAccountView,
+  agyCurrentLabel
+} from './antigravity-account-view'
 import {
   AntigravityAgyAccountRows,
   type AntigravityAccountAction,
@@ -256,21 +261,6 @@ export function AntigravityAccountsSection({
   // A sign-in signs in the host's agy, not a WSL distro's; a hidden window reads once shown again.
   useOnLaterChange(chats && shown ? endedFlow : null, reread)
   useOnLaterChange(accountSwitchingEnabled ? 'on' : 'off', reread)
-  const description = windowsHost
-    ? t(
-        'accounts.antigravity.descriptionWindows',
-        "Chats and agy in the terminal share agy's Google accounts. Switching applies to the host default agy credential. Chats can sign in with a Gemini API key or gcloud instead."
-      )
-    : chats
-      ? t(
-          'accounts.antigravity.description',
-          "Chats and agy in the terminal share agy's Google accounts. Chats can sign in with a Gemini API key or gcloud instead."
-        )
-      : t(
-          'accounts.antigravity.terminalDescription',
-          "Uses agy's own saved accounts. Switching applies to new agy sessions."
-        )
-
   const view = agyAccountView(state, limits, accountUsage, inactiveReads)
   const login = state?.currentAccount
   const unsaved = login && !login.unread && !state?.activeAccountId
@@ -336,7 +326,7 @@ export function AntigravityAccountsSection({
               .length
           : undefined
       }
-      description={showSetup && description}
+      description={showSetup && agyAccountDescription(t, windowsHost, chats)}
       action={
         showSetup && (
           <Tooltip>

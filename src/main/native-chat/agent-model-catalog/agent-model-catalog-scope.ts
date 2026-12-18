@@ -49,6 +49,67 @@ export async function resolveAgentModelCatalogScope(
     return { base, fingerprint: base, exact: false }
   }
   const probe = deps.probes?.[params.agent]
+  if (record?.agentProfile || record?.codexProfile) {
+    // Never let a failed instance lookup fall through to the default binary.
+    const writable = deps.getRecord(record.sessionId)
+    if (
+      !writable ||
+      !(writable.agentProfile || writable.codexProfile) ||
+      !probe?.resolveInstance ||
+      record.provider !== params.agent
+    ) {
+      return null
+    }
+    const cwd = params.workspacePath ?? (await sessionWorkspacePath(deps, record))
+    if (!current() || !cwd) {
+      return null
+    }
+    const resolved = await probe.resolveInstance(writable, cwd, operation).catch(() => null)
+    if (!current() || !resolved) {
+      return null
+    }
+    deps.store.observeInputs(base, resolved.inputStamp)
+    return {
+      base,
+      fingerprint: base,
+      exact: independentAgentModelCatalog(params.agent),
+      resolved
+    }
+  }
+  if (!record && params.profileBinding) {
+    if (!probe?.resolveInstance) {
+      return null
+    }
+    const cwd = params.workspacePath ?? resolveHiddenProbeCwd()
+    if (!current() || !cwd) {
+      return null
+    }
+    const synthetic = {
+      sessionId: '',
+      provider: params.agent,
+      accountHome: home,
+      location: {
+        executionHostId: 'local' as const,
+        wslDistro: null,
+        workspaceId: '',
+        workspaceKind: 'git-worktree' as const
+      },
+      ...(params.agent === 'codex'
+        ? { codexProfile: { binding: params.profileBinding, accountDigest: '' } }
+        : { agentProfile: params.profileBinding })
+    }
+    const resolved = await probe.resolveInstance(synthetic, cwd, operation).catch(() => null)
+    if (!current() || !resolved) {
+      return null
+    }
+    deps.store.observeInputs(base, resolved.inputStamp)
+    return {
+      base,
+      fingerprint: base,
+      exact: independentAgentModelCatalog(params.agent),
+      resolved
+    }
+  }
   // Fixed when its readers asked: no chat closing later turns a shared refresh passive.
   const savedOnly = () => !!params.savedOnly
   if (params.legacy && independentAgentModelCatalog(params.agent)) {

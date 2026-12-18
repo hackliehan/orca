@@ -15,7 +15,7 @@ import {
   getAccountsOpencodeSearchEntries
 } from './accounts-search'
 import { SettingsSearchScope } from '../section-layout/settings-section-search-context'
-import { AccountDirectory } from './account-directory'
+import { AccountDirectory, ProfileAccountDirectory } from './account-directory'
 import { matchesSettingsSearch } from '../search/settings-search'
 import { providerAccountMatchesView } from '../../provider-accounts/provider-account-visibility'
 import { GrokAccountsSection } from './providers/GrokAccountsSection'
@@ -44,14 +44,22 @@ import { ManagedDataAccountsSection } from './providers/ManagedDataAccountsSecti
 import { renderAccountsRemovalDialogs } from './accounts-pane-removal-dialogs'
 import { useAccountsPaneOrder } from './accounts-pane-order'
 import { useProviderSummaryUsage } from './use-provider-summary-usage'
-import { useAccountsPaneRoster } from './use-accounts-pane-roster'
+import { useAccountsPaneRoster, useAccountHostLabels } from './use-accounts-pane-roster'
 import { useAccountsPaneUsageActions } from './use-accounts-pane-usage-actions'
 import { useAccountsPaneCodexStatus } from './use-accounts-pane-codex-status'
 import { CodexResetConfirmation } from '../../status-bar/accounts/CodexResetCredits'
 import { useAutomaticAccountSwitching } from './providers/AutomaticAccountSwitchingSetting'
 import { appStoreActions } from '@/store/actions'
+import { isLocalMacDesktop } from '@/components/agent/use-named-codex-profiles'
 
-export function AccountsPane({
+export function AccountsPane(props: AccountsPaneProps) {
+  if (props.hostScope.target.kind === 'local' && !props.wslHostDistro && isLocalMacDesktop()) {
+    return <ProfileAccountDirectory />
+  }
+  return <HostAccountsPane {...props} />
+}
+
+function HostAccountsPane({
   settings,
   updateSettings,
   updateSettingsOrThrow,
@@ -73,7 +81,6 @@ export function AccountsPane({
   const miniMaxRateLimits = useAppStoreKey('rateLimits', (rateLimits) => rateLimits.minimax)
   const deepSeekRateLimits = useAppStoreKey('rateLimits', (rateLimits) => rateLimits.deepseek)
   const recordFeatureInteraction = appStoreActions.recordFeatureInteraction
-  const runtimeEnvironments = useAppStoreKey('runtimeEnvironments')
   const recordedOpenCodeSettingEditsRef = useRef<Set<'cookie' | 'workspaceId' | 'apiKey'>>(
     new Set()
   )
@@ -97,14 +104,7 @@ export function AccountsPane({
     currentAccountOwnerKeyRef.current = accountOwnerKey
   }, [accountOwnerKey])
   const isCurrentAccountOwner = (): boolean => currentAccountOwnerKeyRef.current === accountOwnerKey
-  // Keep real names separate so scope labels cannot interpolate prose fallbacks.
-  const remoteServerName = isRemoteAccountScope
-    ? (runtimeEnvironments.find((entry) => entry.id === scopeEnvironmentId)?.name ?? null)
-    : null
-  const remoteServerLabel = isRemoteAccountScope
-    ? (remoteServerName ??
-      t('auto.components.settings.AccountsPane.remoteServerFallback', 'the remote server'))
-    : null
+  const { remoteServerName, remoteServerLabel } = useAccountHostLabels(scopeEnvironmentId)
   const accountRuntime = isRemoteAccountScope
     ? { runtime: 'host' as const, label: remoteServerLabel ?? '' }
     : localAccountRuntime
@@ -309,11 +309,9 @@ export function AccountsPane({
     entries: ReturnType<typeof getAccountsLocationSearchEntries>,
     node: React.JSX.Element
   ): React.JSX.Element | null => (readsOwnerLocalAccounts && matches(entries) ? node : null)
+  const localHost = !isRemoteAccountScope && !wslHostDistro
   const location =
-    wslSupportedPlatform &&
-    !isRemoteAccountScope &&
-    !wslHostDistro &&
-    matches(getAccountsLocationSearchEntries())
+    wslSupportedPlatform && localHost && matches(getAccountsLocationSearchEntries())
       ? renderAccountsLocationSection(model, t)
       : null
   const providerSections = [

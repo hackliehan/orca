@@ -53,15 +53,28 @@ export function agentModelCatalogIdentityForRecord(
 }
 
 export function agentModelCatalogFingerprintForRecord(
-  record: Pick<AgentSessionRecord, 'provider' | 'accountHome' | 'location'>,
+  record: Pick<
+    AgentSessionRecord,
+    'provider' | 'accountHome' | 'location' | 'agentProfile' | 'codexProfile'
+  >,
   folder?: string
 ): string {
-  return agentModelCatalogFingerprint({ ...agentModelCatalogIdentityForRecord(record), folder })
+  const base = agentModelCatalogFingerprint({
+    ...agentModelCatalogIdentityForRecord(record),
+    folder
+  })
+  const binding = record.agentProfile ?? record.codexProfile?.binding
+  return binding
+    ? agentModelCatalogScopeFingerprint(base, binding.profileId, binding.bindingRevision)
+    : base
 }
 
 /** A chat keys by the account pinned at launch; native probes cannot list a WSL-pinned one. */
 export function recordCatalogKey(
-  record: Pick<AgentSessionRecord, 'provider' | 'accountHome' | 'location'>,
+  record: Pick<
+    AgentSessionRecord,
+    'provider' | 'accountHome' | 'location' | 'agentProfile' | 'codexProfile'
+  >,
   folder?: string
 ): { fingerprint: string; accountHome: AgentSessionRecord['accountHome'] | null } {
   return {
@@ -77,19 +90,27 @@ export function recordCatalogKey(
 export function agentModelCatalogSessionAccess(
   store: AgentModelCatalogStore | undefined,
   agent: { agent: string; accountHomeVariable: string },
-  accountHomePath: string | null
+  accountHomePath: string | null,
+  profileBinding?: { profileId: string; bindingRevision: string }
 ): AgentModelCatalogSessionAccess | undefined {
   if (!store || !accountHomePath) {
     return undefined
   }
+  const base = agentModelCatalogFingerprint({
+    agent: agent.agent,
+    accountHomeVariable: agent.accountHomeVariable,
+    accountHomePath,
+    wslDistro: null
+  })
   return {
     store,
-    fingerprint: agentModelCatalogFingerprint({
-      agent: agent.agent,
-      accountHomeVariable: agent.accountHomeVariable,
-      accountHomePath,
-      wslDistro: null
-    }),
+    fingerprint: profileBinding
+      ? agentModelCatalogScopeFingerprint(
+          base,
+          profileBinding.profileId,
+          profileBinding.bindingRevision
+        )
+      : base,
     accountHomePath
   }
 }

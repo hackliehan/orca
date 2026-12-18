@@ -2,10 +2,12 @@
 
 import { canonicalAgentSessionDigest } from '../../agent-session/lifecycle/operations/agent-session-mutation-envelope'
 import { parseAgentSessionOperationTimestamp } from '../../agent-session/lifecycle/operations/agent-session-host-authority'
+import type { AgentProfileBinding } from './named-agent-profile'
 
 /** Digest launch behavior, excluding its operation ID and mutable host settings; changed defaults must not conflict with an honest retry. */
 export type AgentLaunchFingerprintInput = {
   agent: string
+  profileBinding?: AgentProfileBinding
   target:
     | { kind: 'existing'; worktree: string }
     | { kind: 'create-worktree'; create: Readonly<Record<string, unknown>> }
@@ -37,6 +39,7 @@ export function computeAgentLaunchFingerprint(input: AgentLaunchFingerprintInput
   return canonicalAgentSessionDigest({
     method: 'agent.launch',
     agent: input.agent,
+    profileBinding: input.profileBinding,
     target,
     prompt: input.prompt,
     sessionOptions: input.sessionOptions,

@@ -13,6 +13,7 @@ import { reconcileAgentChoiceArgs } from '../../../../../shared/agent-launch/cho
 import type { TuiAgent } from '../../../../../shared/agent-launch/catalog/tui-agent'
 import { useTranslate } from '@/i18n/use-translate'
 import type { RuntimeClientTarget } from '../../../../../shared/remote-runtime/host-catalog/runtime-client-target'
+import type { AgentProfileBinding } from '../../../../../shared/agent-launch/contracts/named-agent-profile'
 import { AgentChoiceFields } from './AgentChoiceControls'
 import { useAgentSettingsModelCatalog } from './use-agent-settings-model-catalog'
 
@@ -25,11 +26,13 @@ export function AgentLaunchChoiceEditor({
   permissionControlRef,
   save,
   catalogTarget,
+  profileBinding,
   showArguments = true
 }: {
   showArguments?: boolean
   /** The host whose models this editor lists; null keeps the release's seed models. */
   catalogTarget: RuntimeClientTarget | null
+  profileBinding?: AgentProfileBinding
   agent: TuiAgent
   label: string
   choices: AgentModelOptionChoices | undefined
@@ -42,7 +45,8 @@ export function AgentLaunchChoiceEditor({
   const { catalog: liveCatalog, usesSeedModels } = useAgentSettingsModelCatalog(
     agent,
     catalogTarget,
-    choices?.model
+    choices?.model,
+    profileBinding
   )
   const menu = useRef({ open: false, committed: false })
   const editorRef = useRef<HTMLDivElement>(null)

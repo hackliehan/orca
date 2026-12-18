@@ -1,8 +1,10 @@
 import { existsSync, readFileSync } from 'node:fs'
 import { readFile } from 'node:fs/promises'
 import { join } from 'node:path'
+import type { NetworkProxySettings } from '../../../../shared/network/network-proxy'
 import { isDefinitiveAbsence } from '../../../../shared/errors/definitive-filesystem-absence'
 import { resolveGrokHomeDir } from '../../../../shared/agent-hook-listener/providers/grok/grok-session-paths'
+import { getMainHttpClient } from '../../../network/http-client'
 
 export function getGrokHome(): string {
   return resolveGrokHomeDir()
@@ -159,9 +161,11 @@ export function readGrokAuthSession(): GrokAuthReadResult {
   }
 }
 
-export async function readGrokAuthSessionAsync(): Promise<GrokAuthReadResult> {
+export async function readGrokAuthSessionAsync(
+  authPath = getGrokAuthPath()
+): Promise<GrokAuthReadResult> {
   try {
-    return parseGrokAuthJson(await readFile(getGrokAuthPath(), 'utf-8'))
+    return parseGrokAuthJson(await readFile(authPath, 'utf-8'))
   } catch (err) {
     if (isDefinitiveAbsence(err)) {
       return { status: 'missing' }
@@ -181,4 +185,19 @@ export function isGrokAccessTokenFresh(session: GrokAuthSession): boolean {
     return true
   }
   return session.expiresAtMs - Date.now() > TOKEN_SKEW_MS
+}
+
+export function fetchGrokBillingEndpoint(
+  url: string,
+  init: RequestInit,
+  networkProxySettings?: NetworkProxySettings
+): Promise<Response> {
+  const client = getMainHttpClient()
+  if (networkProxySettings?.httpProxyUrl?.trim()) {
+    if (!client.fetchThroughProxy) {
+      return Promise.reject(new Error('Proxy route unavailable for Grok usage request'))
+    }
+    return client.fetchThroughProxy(networkProxySettings, url, init)
+  }
+  return client.fetch(url, init)
 }

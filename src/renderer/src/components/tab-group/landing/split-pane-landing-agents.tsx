@@ -5,6 +5,9 @@ import { useLatchedOpen } from '@/app-shell/root-surfaces/use-latched-open'
 import { useAppStore } from '../../../store/index'
 import { useAppStoreWithHostStatuses } from '@/store/slices/runtime-status/views/use-runtime-status-view'
 import { useOptionalShortcutLabel } from '@/lib/keyboard/useShortcutLabel'
+import { formatAgentTypeLabel } from '../../../../../shared/agent-status/presentation/agent-type-label'
+import { launchInstance } from '../../agent/instance-launch'
+import { useNamedCodexProfiles } from '../../agent/use-named-codex-profiles'
 import { useTranslate } from '@/i18n/use-translate'
 import { getAgentCatalog } from '@/lib/agent-catalog/agent-catalog'
 import { AgentIcon } from '@/components/agent/icons/AgentIcon'
@@ -59,21 +62,45 @@ export function LandingDefaultAgentItem({
 }): React.JSX.Element {
   const t = useTranslate()
   const pickerMounted = useLatchedOpen(pickerOpen)
+  const detectionTarget = useAgentDetectionTargetForWorktree(worktreeId)
+  const {
+    active: profilesActive,
+    profiles,
+    defaultProfileId
+  } = useNamedCodexProfiles(detectionTarget?.kind === 'local')
   // Host statuses decide whether the default opens as chat; the live route reads them from their owner.
-  const defaultAgent = useAppStoreWithHostStatuses((state) =>
+  const standardAgent = useAppStoreWithHostStatuses((state) =>
     readNewAgentTabDefault(state, worktreeId)
   )
+  const defaultAgent = profilesActive ? null : standardAgent
   const shortcut = useOptionalShortcutLabel('tab.newAgent')
+  const namedDefault =
+    profilesActive && defaultProfileId
+      ? profiles?.find((entry) => entry.binding.profileId === defaultProfileId)
+      : undefined
+  const hasNamedDefault = profilesActive && defaultProfileId !== null
   const agentLabel = defaultAgent
     ? (getAgentCatalog().find((entry) => entry.id === defaultAgent)?.label ?? defaultAgent)
     : null
-  const label = agentLabel
-    ? t('components.tabGroup.splitPaneLanding.newNamedAgent', 'New {{agent}} agent', {
-        agent: agentLabel
-      })
-    : t('components.tabGroup.splitPaneLanding.newAgent', 'New Agent')
+  const label = hasNamedDefault
+    ? namedDefault
+      ? namedDefault.enabled
+        ? t('components.tabGroup.splitPaneLanding.newNamedAgent', 'New {{agent}} agent', {
+            agent: `${formatAgentTypeLabel(namedDefault.baseAgent)} / ${namedDefault.name}`
+          })
+        : `${formatAgentTypeLabel(namedDefault.baseAgent)} / ${namedDefault.name} (${t('profiles.disabled', 'Disabled')})`
+      : t('profiles.invalid', 'Instance unavailable')
+    : agentLabel
+      ? t('components.tabGroup.splitPaneLanding.newNamedAgent', 'New {{agent}} agent', {
+          agent: agentLabel
+        })
+      : t('components.tabGroup.splitPaneLanding.newAgent', 'New Agent')
 
   const launchDefault = (): void => {
+    if (profilesActive && !hasNamedDefault) {
+      onPickerOpenChange(true)
+      return
+    }
     const resolved = resolveTerminalAgentTabShortcut({
       activeWorktreeId: worktreeId,
       keybindings: useAppStore.getState().keybindings,
@@ -96,7 +123,17 @@ export function LandingDefaultAgentItem({
 
   return (
     <CommandItem value="default-agent" selection="palette" onSelect={launchDefault}>
-      {defaultAgent ? <AgentIcon agent={defaultAgent} size={16} /> : <Bot />}
+      {hasNamedDefault ? (
+        namedDefault ? (
+          <AgentIcon agent={namedDefault.baseAgent} size={16} />
+        ) : (
+          <Bot />
+        )
+      ) : defaultAgent ? (
+        <AgentIcon agent={defaultAgent} size={16} />
+      ) : (
+        <Bot />
+      )}
       <span className="min-w-0 flex-1 truncate">{label}</span>
       <DropdownMenu open={pickerOpen} onOpenChange={onPickerOpenChange}>
         <DropdownMenuTrigger asChild>
@@ -151,6 +188,7 @@ export function LandingAgentResults({
 }): React.JSX.Element | null {
   const t = useTranslate()
   const detectionTarget = useAgentDetectionTargetForWorktree(worktreeId)
+  const { active, profiles } = useNamedCodexProfiles(detectionTarget?.kind === 'local')
   const model = useNewTabAgentMenuRows(worktreeId, true, detectionTarget)
   const runLaunch = useTabAgentMenuLaunch({
     worktreeId,
@@ -158,8 +196,28 @@ export function LandingAgentResults({
     onFocusTerminal: focusTerminalTabSurface
   })
   const catalog = getAgentCatalog()
+  const profileMatches = (profiles ?? []).flatMap((profile) => {
+    if (!profile.enabled) {
+      return []
+    }
+    const category = formatAgentTypeLabel(profile.baseAgent)
+    const entry = catalog.find((candidate) => candidate.id === profile.baseAgent)
+    if (
+      ![profile.name, category, profile.baseAgent, ...(entry?.searchAliases ?? [])].some((c) =>
+        landingQueryMatches(c, query)
+      )
+    ) {
+      return []
+    }
+    const surfaces = !profile.supportsChat
+      ? (['terminal'] as const)
+      : profile.preferences?.opensAs === 'terminal'
+        ? (['terminal', 'chat'] as const)
+        : (['chat', 'terminal'] as const)
+    return surfaces.map((surface) => ({ profile, surface, category }))
+  })
   const matches =
-    model.state === 'settled'
+    !active && model.state === 'settled'
       ? model.rows.filter((row) => {
           if (row.kind === 'chat-unavailable') {
             return false
@@ -170,12 +228,36 @@ export function LandingAgentResults({
           )
         })
       : []
-  useLandingResultsChange(matches.map(rowId), onResultsChange)
-  if (matches.length === 0) {
+  useLandingResultsChange(
+    [
+      ...profileMatches.map((item) => `profile:${item.profile.binding.profileId}:${item.surface}`),
+      ...matches.map(rowId)
+    ],
+    onResultsChange
+  )
+  if (matches.length === 0 && profileMatches.length === 0) {
     return null
   }
   return (
     <CommandGroup heading={t('components.tabGroup.splitPaneLanding.agents', 'Agents')}>
+      {profileMatches.map(({ profile, surface, category }) => (
+        <CommandItem
+          key={`profile:${profile.binding.profileId}:${surface}`}
+          value={`agent:profile:${profile.binding.profileId}:${surface}`}
+          selection="palette"
+          onSelect={() => void launchInstance(profile, worktreeId, groupId, surface)}
+        >
+          <AgentIcon agent={profile.baseAgent} size={16} />
+          <span className="min-w-0 flex-1 truncate">
+            {category} / {profile.name}
+          </span>
+          <span className="text-xs text-muted-foreground">
+            {surface === 'chat'
+              ? t('profiles.localChat', 'Local chat · Script')
+              : t('profiles.localTerminal', 'Local terminal · Script')}
+          </span>
+        </CommandItem>
+      ))}
       {matches.map((row) => (
         <CommandItem
           key={rowId(row)}

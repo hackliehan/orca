@@ -1,3 +1,8 @@
+import {
+  CODEX_WRAPPER_ENV_TO_DELETE,
+  codexWrapperCommand
+} from '../../../agent-launch/named-codex-terminal'
+import { preflightLocalProfile } from '../../../agent-launch/named-agent-profile-store'
 import { withClaudeProfileTerminalEnv } from '../../../claude-accounts/profiles/routing/claude-profile-installed-router'
 import type { PtySpawnResult } from '../../../providers/pty/spawn-result'
 import { LocalPtyProvider } from '../../../providers/local-pty/local-pty-provider'
@@ -151,11 +156,32 @@ export async function prepareRuntimePtySpawn(
       jcodeRuntimeDir: jcodeEnv?.[JCODE_RUNTIME_DIR_ENV_KEY]
     })
   }
+  const binding = args.launchConfig?.profileBinding
+  if (binding && (args.connectionId || !args.launchAgent || ctx.preAdoptedStablePane)) {
+    throw new Error('agent_profile_invalid_terminal')
+  }
+  if (binding && args.resumeProviderSession) {
+    const [{ preferences }, wrapper] = await Promise.all([
+      preflightLocalProfile(binding, args.launchAgent),
+      codexWrapperCommand(binding, args.launchAgent)
+    ])
+    const currentCommand = args.command ?? ''
+    if (currentCommand === '/usr/bin/false' || currentCommand.startsWith('/usr/bin/false ')) {
+      args.command = wrapper + currentCommand.slice('/usr/bin/false'.length)
+    } else if (!currentCommand.startsWith(`${wrapper} `) && currentCommand !== wrapper) {
+      throw new Error('agent_profile_command_mismatch')
+    }
+    args.envToDelete = [...new Set([...(args.envToDelete ?? []), ...CODEX_WRAPPER_ENV_TO_DELETE])]
+    if (preferences?.env && Object.keys(preferences.env).length > 0) {
+      ctx.env = { ...ctx.env, ...preferences.env }
+    }
+  }
   const codexAccountRestart =
-    !args.connectionId && args.launchAgent === 'codex'
+    !binding && !args.connectionId && args.launchAgent === 'codex'
       ? takeRuntimeCodexAccountRestart(ptySpawnPaneFromIds(args)?.paneKey)
       : undefined
   const hostEnv = await resolvePtySpawnHostEnv({
+    namedCodexWrapper: Boolean(binding),
     launchAgent: args.launchAgent,
     command: args.command,
     resumeProviderSession: args.resumeProviderSession,
@@ -192,6 +218,12 @@ export async function prepareRuntimePtySpawn(
       ...args.launchConfig,
       agentCommand:
         droppedCodexResumeAgentCommand(hostEnv.codexResumeLaunch) ?? args.launchConfig.agentCommand
+    }
+  }
+  if (binding) {
+    const wrapper = await codexWrapperCommand(binding, args.launchAgent ?? undefined)
+    if (hostEnv.launchCommand !== wrapper && !hostEnv.launchCommand?.startsWith(`${wrapper} `)) {
+      throw new Error('agent_profile_command_mismatch')
     }
   }
   ctx.launchCommand = hostEnv.launchCommand

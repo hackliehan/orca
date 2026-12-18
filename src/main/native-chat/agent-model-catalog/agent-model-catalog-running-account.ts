@@ -54,11 +54,25 @@ export async function resolveAgentModelCatalogReadRecords(
   params: { agent: string; sessionId?: string; savedOnly?: boolean }
 ): Promise<AgentModelCatalogReadRecords | null> {
   const record = params.sessionId ? deps.getConversation(params.sessionId) : undefined
-  const savedOnly = params.savedOnly || !!(record && !deps.getRecord(record.sessionId))
+  const writable = record && deps.getRecord(record.sessionId)
+  const hasProfile = Boolean(record?.agentProfile || record?.codexProfile)
+  // The host catalog probes the default CLI, which cannot speak for a wrapper.
+  if (hasProfile && !writable) {
+    return null
+  }
+  const savedOnly = params.savedOnly || !!(record && !writable)
   let scoped: typeof record
   let live = false
   if (record && (record.provider !== params.agent || !deps.drivesRecord(record))) {
     return null
+  }
+  if (hasProfile && record) {
+    return {
+      record,
+      scoped: onLiveAccount(deps, record),
+      savedOnly,
+      live: !!deps.liveAccountHome?.(record.sessionId)
+    }
   }
   if (record) {
     try {

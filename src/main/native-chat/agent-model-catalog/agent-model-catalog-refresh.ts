@@ -1,4 +1,8 @@
-import { resolveAgentModelCatalogAccount } from './agent-model-catalog-account-resolution'
+import {
+  resolveAgentModelCatalogAccount,
+  canUseInstanceModels,
+  type AgentModelCatalogLaunch
+} from './agent-model-catalog-account-resolution'
 import type { AgentModelCatalogAdmission } from './agent-model-catalog-admission'
 import { agentModelCatalogFingerprint } from './agent-model-catalog-fingerprint'
 import { independentAgentModelCatalog } from '../../../shared/agent-session/options/model-catalog/agent-model-catalog-ownership'
@@ -6,7 +10,7 @@ import type {
   AgentModelCatalogReadParams,
   AgentModelCatalogServiceDeps
 } from './agent-model-catalog-service-contract'
-import type { AgentModelCatalogReadRecords } from './agent-model-catalog-running-account'
+export type { AgentModelCatalogLaunch } from './agent-model-catalog-account-resolution'
 import {
   agentModelCatalogDefaultFollowsAccount,
   agentModelCatalogListedDefault
@@ -21,19 +25,6 @@ import {
   type AgentModelCatalogBinding
 } from './agent-model-catalog-snapshot'
 import type { AgentModelCatalogReadOperation } from './agent-model-catalog-operation'
-
-/** What a refresh resolves, captured when it starts; no reader's session, deadline or callback. */
-export type AgentModelCatalogLaunch = {
-  agent: string
-  records: AgentModelCatalogReadRecords
-  workspacePath?: string | null
-  inSessionWorkspace?: true
-  legacy?: boolean
-  /** Resolves saved scope only and lists nothing (a saved-only read, or a deleted chat's). */
-  passive: boolean
-  bindingKey: string
-  identity: string
-}
 
 export type AgentModelCatalogRefresh = {
   current: () => boolean
@@ -119,17 +110,16 @@ export function createAgentModelCatalogRefreshes(context: {
         // A workspace that was named but cannot be inspected here may pick its own model.
         keepDefault: workspacePath === undefined || agentModelCatalogDefaultFollowsAccount(agent)
       }
-      // Prewarm proves the selected account before command/folder resolution can finish.
       if (
         independentAgentModelCatalog(agent) &&
         !scoped &&
+        !launch.profileBinding &&
         workspacePath === undefined &&
         !launch.legacy &&
         !launch.passive
       ) {
         bindAgentModelCatalogScope(bindings, launch.bindingKey, bound, requestKey, true)
       }
-      // The folder's own settings, read alongside discovery; they only ever describe this binding.
       bound.projecting = bounded(
         agentModelCatalogListedDefault(deps, agent, workspacePath, probeHome)
       ).then((keepDefault) => {
@@ -140,7 +130,8 @@ export function createAgentModelCatalogRefreshes(context: {
       })
       projecting = bound.projecting
       void projecting.finally(defaults.resolve)
-      const scopeParams = { agent, workspacePath, savedOnly: launch.passive, legacy: launch.legacy }
+      const { legacy, profileBinding, passive: savedOnly } = launch
+      const scopeParams = { agent, workspacePath, savedOnly, legacy, profileBinding }
       const scope = await bounded(
         resolveAgentModelCatalogScope(
           deps,
@@ -157,7 +148,7 @@ export function createAgentModelCatalogRefreshes(context: {
       }
       const { fingerprint, exact, resolved, cwd, unavailable } = scope
       resolvedFingerprint = fingerprint
-      Object.assign(bound, { fingerprint, exact, cwd })
+      Object.assign(bound, { fingerprint, exact, cwd, localModels: resolved?.local })
       bindAgentModelCatalogScope(bindings, launch.bindingKey, bound, requestKey)
       if (unavailable) {
         return
@@ -174,7 +165,8 @@ export function createAgentModelCatalogRefreshes(context: {
         probeHome
       ) {
         const accountAdmission = admission.forAccount(
-          agentModelCatalogFingerprint({ agent, accountHome: probeHome, wslDistro: null })
+          agentModelCatalogFingerprint({ agent, accountHome: probeHome, wslDistro: null }),
+          () => (relisting || profileBinding || scoped ? -1 : 0)
         )
         const lister = scopedAgentModelCatalogLister({
           legacy: launch.legacy,
@@ -205,15 +197,14 @@ export function createAgentModelCatalogRefreshes(context: {
             return
           }
           if (deps.store.isListing(fingerprint)) {
-            if (holder) {
-              attach(holder)
-            } else {
-              for (const live of holders) {
-                attach(live)
-              }
+            for (const live of holder ? [holder] : holders) {
+              attach(live)
             }
           } else if (
-            deps.store.probeDue(fingerprint) ||
+            (deps.store.probeDue(fingerprint) &&
+              (relisting ||
+                launch.verifiedOnly ||
+                !canUseInstanceModels(deps, launch, fingerprint, resolved))) ||
             [...targets].some((model) => deps.store.efforts.due(fingerprint, model))
           ) {
             for (const live of holders) {

@@ -12,6 +12,8 @@ export type AgentSessionRecordIdentity = Pick<
   | 'location'
   | 'provider'
   | 'accountHome'
+  | 'agentProfile'
+  | 'codexProfile'
   | 'options'
   | 'launchArgs'
   | 'launchDirectory'
@@ -34,6 +36,8 @@ export function agentSessionRecordIdentityFields(
     location: identity.location,
     provider: identity.provider,
     accountHome: identity.accountHome,
+    ...(identity.agentProfile ? { agentProfile: identity.agentProfile } : {}),
+    ...(identity.codexProfile ? { codexProfile: identity.codexProfile } : {}),
     ...(identity.forkedFrom ? { forkedFrom: identity.forkedFrom } : {}),
     ...(Object.keys(options).length > 0 ? { options } : {}),
     ...(permissionMode ? { permissionMode } : {}),

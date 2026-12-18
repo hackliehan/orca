@@ -192,10 +192,8 @@ export function piRpcLaunchPart(
       }
     }
     // Recheck each launch because the PATH binary may have changed.
-    const launchVersion = await checkPiRpcVersion(
-      { command, prefixArgs, cwd, env },
-      deps.probeVersion
-    )
+    const probe = { command, prefixArgs, cwd, env }
+    const launchVersion = await checkPiRpcVersion(probe, deps.probeVersion)
     if (launchVersion.status === 'tooOld') {
       throw AgentCliInstallationError.tooOld('pi', launchVersion)
     }
@@ -238,6 +236,7 @@ export function piRpcLaunchPart(
       launch: {
         command,
         prefixArgs,
+        ...(basis.instance && !basis.readOnly ? { extraArgs: basis.instance.args } : {}),
         fullAccess: deps.resolveFullAccess?.() ?? true,
         previous,
         ...(sessionFile || forkFile

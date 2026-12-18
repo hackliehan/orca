@@ -1,3 +1,4 @@
+import { checkCodexProfile } from '../../../agent-launch/named-codex-chat'
 import { DEFAULT_CODEX_REQUEST_TIMEOUT_MS } from '../../app-server/codex-app-server-connection'
 import { restateKeptCodexBackgroundWork } from '../threads/codex-kept-turn-ordinals'
 import type { KeptCodexSnapshot } from '../threads/codex-kept-snapshot'
@@ -98,6 +99,9 @@ export async function openCodexStructuredSession(
   const freshness = attempt.freshness
   current()
   const init = await wait(initializeCodexAppServerConnection(connection, null))
+  if (launch.codexProfile) {
+    await wait(checkCodexProfile(connection, launch.codexProfile, { init, home: launch.codexHome }))
+  }
   current()
   // A read-only thread opens only with every MCP server its config has turned off.
   const opening = await wait(withCodexReadOnlyMcpOff(connection, launch, deps.requestTimeoutMs))

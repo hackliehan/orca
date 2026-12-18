@@ -14,6 +14,8 @@ import {
 import { STRUCTURED_AGENT_SESSION_RENDERER_CLIENT_CAPABILITIES } from '../../../shared/agent-session/capabilities/structured-agent-session-renderer-client-capabilities'
 import {
   AGENT_LAUNCH_PROMPT_UNCONFIRMED_RUNTIME_CAPABILITY,
+  NAMED_CODEX_CHAT_CAPABILITY,
+  NAMED_CODEX_TERMINAL_CAPABILITY,
   AGENT_LAUNCH_RUNTIME_CAPABILITY,
   AGENT_LAUNCH_TAB_CLOSED_CLIENT_CAPABILITY
 } from '../../../shared/agent-launch/contracts/agent-launch-runtime-capability'
@@ -31,6 +33,9 @@ export const DESKTOP_RENDERER_RUNTIME_CLIENT_CAPABILITIES: readonly RuntimeCapab
   REPO_SEARCH_CANONICAL_REFS_RUNTIME_CAPABILITY,
   // Agent-launch authorization requires this even for the same-build desktop renderer.
   AGENT_LAUNCH_RUNTIME_CAPABILITY,
+  ...(process.platform === 'darwin'
+    ? [NAMED_CODEX_CHAT_CAPABILITY, NAMED_CODEX_TERMINAL_CAPABILITY]
+    : []),
   // Read unconfirmed prompt replays after interrupted delivery.
   AGENT_LAUNCH_PROMPT_UNCONFIRMED_RUNTIME_CAPABILITY,
   // Treat closed launch tabs as silent cancellation instead of unknown failure.
@@ -48,6 +53,14 @@ const scopedDesktop = { ...desktop, callerScope: OWNER_RPC_CALLER_SCOPE }
 
 export function desktopRuntimeCaller(method?: string) {
   return method === 'status.get' ||
+    method === 'agent.launchNamedProfile' ||
+    method === 'settings.previewAgentProfiles' ||
+    method === 'settings.verifyAgentProfile' ||
+    method === 'settings.inspectAgentProfileCommand' ||
+    method === 'settings.getAgentProfileTab' ||
+    method === 'settings.getAgentProfiles' ||
+    method === 'settings.listAgentProfileAccounts' ||
+    method === 'settings.mutateAgentProfiles' ||
     method === 'agentCliUpdate.autoReceipts' ||
     method === 'agentCliUpdate.consentGet' ||
     method === 'agentCliUpdate.consentSet'

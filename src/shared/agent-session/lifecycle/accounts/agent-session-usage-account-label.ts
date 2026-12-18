@@ -24,6 +24,8 @@ export function agentSessionUsageAccountLabel(
       return account.reason === 'signedOut'
         ? t('components.native-chat.usage.signedOut', 'Not signed in')
         : t('components.native-chat.usage.unknown', 'Account unavailable')
+    case 'profile':
+      return account.name
     case 'shared':
       return (
         account.email || t('components.native-chat.usage.sharedAccount', 'Current shared account')

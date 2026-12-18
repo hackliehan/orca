@@ -76,6 +76,9 @@ export function commitAgentSessionProviderSwitch(
   record: AgentSessionRecord,
   commit: AgentSessionProviderSwitchCommit
 ): AgentSessionRecord {
+  if (record.agentProfile || record.codexProfile) {
+    throw agentSessionRefusalError('agent_session_conflict', { reason: 'identityMismatch' })
+  }
   if (record.lease.ownerProcess !== null || record.lease.claimStatus !== 'released') {
     throw agentSessionRefusalError('agent_session_ownership_unknown', { reason: 'leaseMoved' })
   }

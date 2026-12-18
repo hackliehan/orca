@@ -1,3 +1,4 @@
+import type { AgentProfileBinding } from '../../../../../../shared/agent-launch/contracts/named-agent-profile'
 import { computeAgentSessionPayloadFingerprint } from '../../../../../../shared/agent-session/lifecycle/operations/agent-session-mutation-envelope'
 import type { NewChatTabPerson } from '../../../../../bots/team-share/teammate-rules'
 import { withCreateTabPerson, type ChatAuthor } from './structured-agent-session-create-tab-person'
@@ -61,6 +62,7 @@ export async function prepareStructuredAgentSessionCreateForWorktree(args: {
   envelope: AgentSessionMutationEnvelope
   worktree: string
   agent: StructuredAgentId
+  profileBinding?: AgentProfileBinding
   caller: StructuredAgentSessionCaller
   forkFrom?: { sessionId: string; throughItemId: string }
   resumeFrom?: StructuredAgentSessionResumeSource
@@ -97,6 +99,7 @@ export async function prepareStructuredAgentSessionCreateForWorktree(args: {
     envelope: args.envelope,
     worktree: args.worktree,
     agent: args.agent,
+    ...(args.profileBinding ? { profileBinding: args.profileBinding } : {}),
     callerKey: args.caller.callerKey,
     structuredAgentCliSourceEvidence,
     ...(args.resumeFrom ? { resumeFrom: args.resumeFrom } : {}),
@@ -281,10 +284,12 @@ export async function createStructuredAgentSessionForWorktree(args: {
   envelope: AgentSessionMutationEnvelope
   worktree: string
   agent: StructuredAgentId
+  profileBinding?: AgentProfileBinding
   activate: boolean
   optionsMode?: 'replace-model-selection'
   options?: Readonly<Record<string, string>>
   tabId?: string
+  tabPlacement?: ChatTabPlacement
   /** Create without starting the agent; its first message starts it. */
   atRest?: true
   /** Whom the chat's tab is for, decided by the creator (`commitStructuredAgentSessionCreate`). */

@@ -1,6 +1,7 @@
 import { afterEach, expect, it } from 'vitest'
 import { setStructuredAgentSessionHost } from '../../native-chat/agent-session-wire/host/structured-agent-session-registry'
 import {
+  assertLegacyAiVaultResumeAllowed,
   assertLegacyAiVaultResumeCommandAllowed,
   OPENS_EVERY_STRUCTURED_CHAT,
   projectStructuredAiVaultSessions
@@ -105,4 +106,25 @@ it('lists a chat that holds a rewound-away conversation once, as its head', () =
   ])
   // Show more still sees a full scan.
   expect(result.hiddenRowCount).toBe(1)
+})
+
+it('rejects a legacy CLI fork only when the Codex history belongs to an instance', () => {
+  const chat = codexChatHolding('named-chat', [PROVIDER_SESSION])
+  const fork = { ...historySession(), fork: true }
+  installChats([chat])
+  expect(() => assertLegacyAiVaultResumeAllowed(fork)).not.toThrow()
+  installChats([
+    {
+      ...chat,
+      codexProfile: {
+        binding: {
+          executionHostId: 'local',
+          profileId: '6f1c2a54-0d4e-4c55-9a7e-2b8f0c1d3e4a',
+          bindingRevision: 'a'.repeat(64)
+        },
+        accountDigest: 'b'.repeat(64)
+      }
+    }
+  ])
+  expect(() => assertLegacyAiVaultResumeAllowed(fork)).toThrow(/agent_session_/)
 })

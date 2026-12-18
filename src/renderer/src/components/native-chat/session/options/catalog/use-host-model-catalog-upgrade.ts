@@ -199,7 +199,7 @@ export function useHostModelCatalogUpgrade(args: {
           : { key: waitKey, unavailable: next, catalogVersion }
       })
       // A new chat's answer is the account's a new chat pins, so the next chat starts from it.
-      if (catalog && records) {
+      if (catalog && records && !catalog.profileScoped) {
         recordHostModelCatalogSnapshot(target, agent, worktree ?? '', catalog)
       }
       receiver.current(catalog, settled ? 'settled' : event)

@@ -194,7 +194,13 @@ export async function resolveAgentLaunchModeOnHost(
     )
   }
   const lineage = chatPreferenceOf(receipt) === 'lineage'
-  const support = await readStructuredCreateSupport(runtime, place, agent, lineage)
+  const support = await readStructuredCreateSupport(
+    runtime,
+    place,
+    agent,
+    lineage,
+    context?.namedAgentWrapper
+  )
   const settlement = context ? { ...context, agent } : undefined
   try {
     return downgradeAgentLaunchModeForHost(receipt, support, vocabulary, settlement)
@@ -260,6 +266,7 @@ export function downgradeAgentLaunchModeForStructuredRefusal(
 
 /** Phase is derived from successful materialization, never from a support lookup's availability. */
 export type AgentLaunchModeSettlement = {
+  namedAgentWrapper?: boolean
   phase: 'before-effects' | 'created-workspace'
   agent?: TuiAgent
   workspacePath?: string

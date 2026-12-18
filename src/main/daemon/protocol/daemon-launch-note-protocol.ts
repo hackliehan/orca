@@ -1,3 +1,4 @@
+import { isLocalAgentProfileBinding } from '../../../shared/agent-launch/contracts/named-agent-profile'
 import type { SleepingAgentLaunchConfig } from '../../../shared/agent-session/lifecycle/agent-session-resume'
 
 /** The Orca launch running in a session, kept by the daemon so it outlives a main restart. */
@@ -41,7 +42,19 @@ function parseDaemonLaunchNote(raw: unknown): DaemonLaunchNote | null {
   if (!isRecord(config)) {
     return null
   }
-  const { agentArgs, agentEnv, agentCommand, ompResumeFilePath } = config
+  const { agentArgs, agentEnv, agentCommand, ompResumeFilePath, profileBinding } = config
+  if (
+    profileBinding !== undefined &&
+    (!isLocalAgentProfileBinding(profileBinding) ||
+      Object.keys(profileBinding).length !== 3 ||
+      agentCommand !== '/usr/bin/false' ||
+      agentArgs !== '' ||
+      !isStringRecord(agentEnv) ||
+      Object.keys(agentEnv).length ||
+      ompResumeFilePath !== undefined)
+  ) {
+    return null
+  }
   if (
     !isString(agentArgs) ||
     !isStringRecord(agentEnv) ||
@@ -53,6 +66,7 @@ function parseDaemonLaunchNote(raw: unknown): DaemonLaunchNote | null {
   return {
     launchToken,
     launchConfig: {
+      ...(profileBinding ? { profileBinding: { ...profileBinding } } : {}),
       agentArgs,
       agentEnv: { ...agentEnv },
       ...(agentCommand ? { agentCommand } : {}),

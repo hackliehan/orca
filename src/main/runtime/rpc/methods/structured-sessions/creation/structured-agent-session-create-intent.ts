@@ -1,3 +1,4 @@
+import type { AgentProfileBinding } from '../../../../../../shared/agent-launch/contracts/named-agent-profile'
 import { computeAgentSessionPayloadFingerprint } from '../../../../../../shared/agent-session/lifecycle/operations/agent-session-mutation-envelope'
 import type { AgentSessionMutationEnvelope } from '../../../../../../shared/agent-session/agent-session-wire'
 import type {
@@ -10,6 +11,7 @@ export function structuredAgentSessionCreateIntentFingerprint(params: {
   envelope: AgentSessionMutationEnvelope
   worktree: string
   agent: string
+  profileBinding?: AgentProfileBinding
   forkFrom?: { sessionId: string; throughItemId: string }
   resumeFrom?: StructuredAgentSessionResumeSource
   tabId?: string
@@ -24,6 +26,7 @@ export function structuredAgentSessionCreateIntentFingerprint(params: {
     fields: {
       worktree: params.worktree,
       agent: params.agent,
+      ...(params.profileBinding ? { profileBinding: params.profileBinding } : {}),
       resumeFrom: params.resumeFrom,
       forkFrom: params.forkFrom,
       tabId: params.tabId,

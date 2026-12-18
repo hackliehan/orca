@@ -1,3 +1,4 @@
+import type { AgentModelCatalogResolvedProbe } from './agent-model-catalog-discovery'
 import {
   agentModelCatalogReadRecords,
   agentModelCatalogScopedRecord
@@ -16,6 +17,7 @@ import type {
 
 /** A request's resolved scope: lookup and projection data that owns no work. */
 export type AgentModelCatalogBinding = {
+  localModels?: AgentModelCatalogResolvedProbe['local']
   identity: string
   agent: string
   legacy?: boolean
@@ -84,6 +86,7 @@ export function agentModelCatalogRequestKey(
         !params.legacy))
   return JSON.stringify({
     agent: params.agent,
+    profile: record?.agentProfile ?? record?.codexProfile?.binding ?? params.profileBinding,
     account: record && [
       record.provider,
       record.accountHome,
@@ -171,6 +174,16 @@ export function agentModelCatalogMemoryBinding(
   }
 }
 
+function isProfileScopedRead(
+  deps: AgentModelCatalogServiceDeps,
+  params: AgentModelCatalogReadParams
+): boolean {
+  const record =
+    params.records?.record ??
+    (params.sessionId ? deps.getConversation(params.sessionId) : undefined)
+  return Boolean(params.profileBinding || record?.agentProfile || record?.codexProfile)
+}
+
 export function createAgentModelCatalogSnapshot(
   deps: AgentModelCatalogServiceDeps,
   binding: (params: AgentModelCatalogReadParams) => AgentModelCatalogBinding | undefined,
@@ -178,13 +191,15 @@ export function createAgentModelCatalogSnapshot(
   stopped: () => boolean
 ) {
   return (params: AgentModelCatalogReadParams): AgentSessionModelCatalogResult => {
+    const profileScoped = isProfileScopedRead(deps, params)
     if (params.records === null || params.operation?.current() === false) {
-      return { origin: 'unknown' }
+      return { origin: 'unknown', ...(profileScoped ? { profileScoped: true as const } : {}) }
     }
     const bound = binding(params)
     if (stopped() || !bound) {
       return {
         origin: 'unknown',
+        ...(profileScoped ? { profileScoped: true as const } : {}),
         ...(!params.savedOnly && resolving(params, false)
           ? { listingInProgress: true as const }
           : {})
@@ -224,14 +239,38 @@ export function projectAgentModelCatalogSnapshot(
         !independent || verified
       )
     : null
+  const local = params.profileBinding && !params.verifiedOnly ? bound.localModels : undefined
+  // Grok ACP can omit visible CLI models even on a fresh listing. Keep its metadata
+  // for matches and custom models. These additions never enter verified launch reads.
+  if (params.agent === 'grok' && result?.models.length && local?.models?.length) {
+    const ids = new Set(result.models.map((row) => row.id))
+    result.models = [...local.models.filter((row) => !ids.has(row.id)), ...result.models]
+  }
+  const fallback = local?.models?.length
+    ? {
+        origin: 'probe' as const,
+        models: local.models,
+        ...(local.builtIn ? { builtInModels: true as const } : {}),
+        fetchedAt: local.fetchedAt ?? 0
+      }
+    : undefined
+  const configured = params.profileBinding && !params.verifiedOnly ? display?.configured : undefined
+  const model = local?.model || configured?.modelId
+  const effort = local?.effort || (model === configured?.modelId ? configured?.effort : undefined)
   const heldUnavailable = deps.store.failure(bound.fingerprint)?.unavailable
   // A running agent reports sign-in via its own start refusal and turn rows, not a folder probe.
   const unavailable =
     heldUnavailable && !(params.records?.live && heldUnavailable.reason === 'notSignedIn')
       ? heldUnavailable
       : undefined
+  const profileScoped = isProfileScopedRead(deps, params)
   return {
-    ...(result ?? { origin: 'unknown' }),
+    ...(result?.models.length ? result : (fallback ?? result ?? { origin: 'unknown' })),
+    ...(model || effort ? { instanceDefault: { model, effort } } : {}),
+    ...(profileScoped && deps.store.hasActiveFailure(bound.fingerprint)
+      ? { listingFailed: true as const }
+      : {}),
+    ...(profileScoped ? { profileScoped: true as const } : {}),
     ...(result?.listingNamesConfiguredModel &&
     deps.agentReadsProjectModelConfig?.(params.agent) === false
       ? { defaultHoldsInEveryWorkspace: true as const }

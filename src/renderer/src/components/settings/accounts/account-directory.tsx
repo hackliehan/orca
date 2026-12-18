@@ -1,3 +1,10 @@
+import {
+  NamedProfileAccountsProvider,
+  useProfileDirectory,
+  ProfileCategories
+} from './NamedProfileAccountsGroup'
+import { getHostRuntimeLabel } from '../../../lib/provider-accounts/account-runtime-label'
+import { useAppStoreKey } from '@/store/use-app-store-keys'
 import { useRef, useState, type ReactNode } from 'react'
 import { ChevronDown, RefreshCw, Search, X } from 'lucide-react'
 import { useTranslate } from '@/i18n/use-translate'
@@ -53,10 +60,10 @@ export function AccountDirectory({
   location,
   automaticSwitching
 }: {
-  model: AccountsPaneSectionModel
-  children: ReactNode
+  model?: AccountsPaneSectionModel
+  children?: ReactNode
   location?: ReactNode
-  automaticSwitching: ReturnType<typeof useAutomaticAccountSwitching>
+  automaticSwitching?: ReturnType<typeof useAutomaticAccountSwitching>
 }) {
   const t = useTranslate()
   const input = useRef<HTMLInputElement>(null)
@@ -66,12 +73,20 @@ export function AccountDirectory({
   const root = useRef<HTMLDivElement>(null)
   const body = useRef<HTMLDivElement>(null)
   const narrow = useIsNarrowerThan(root, 576)
-  const initial =
-    model.visibleCodexAccounts.length || !model.visibleClaudeAccounts.length
+  const profiles = useProfileDirectory()
+  const agents = [...new Set(profiles?.accounts.map((item) => item.baseAgent))]
+  const searchQuery = useAppStoreKey('settingsSearchQuery')
+  const initial = model
+    ? model.visibleCodexAccounts.length || !model.visibleClaudeAccounts.length
       ? 'accounts-codex'
       : 'accounts-claude'
+    : agents[0]
+      ? `accounts-${agents[0]}`
+      : null
   const crowded =
-    narrow && Math.max(model.visibleCodexAccounts.length, model.visibleClaudeAccounts.length) > 4
+    narrow &&
+    model &&
+    Math.max(model.visibleCodexAccounts.length, model.visibleClaudeAccounts.length) > 4
   const expanded = selection === undefined ? (crowded ? null : initial) : selection
   const reveal = (id: string | null, focus = false) => {
     const group = id && document.getElementById(id)
@@ -85,7 +100,7 @@ export function AccountDirectory({
     }
   }
   const revealAddition = (id: string) => {
-    if (model.searchQuery.trim()) {
+    if (searchQuery.trim()) {
       appStoreActions.setSettingsSearchQuery('')
     }
     reveal(id)
@@ -99,7 +114,7 @@ export function AccountDirectory({
           : id === 'accounts-antigravity'
             ? 'antigravity'
             : null
-    if (!provider) {
+    if (!model || !provider) {
       return null
     }
     return (
@@ -111,13 +126,13 @@ export function AccountDirectory({
       </>
     )
   }
-  const searchingSettings = Boolean(model.searchQuery.trim())
-  const filter = searchingSettings ? '' : query.trim()
+  const searchingSettings = Boolean(searchQuery.trim())
+  const filter = searchingSettings ? (profiles ? searchQuery.trim() : '') : query.trim()
   const clear = () => {
     setQuery('')
     input.current?.focus()
   }
-  const usage = model.usageActions
+  const usage = model?.usageActions
   const label = t('accounts.directory.search', 'Search all providers and accounts')
   return (
     <div
@@ -129,7 +144,7 @@ export function AccountDirectory({
       <div className="flex flex-wrap items-center gap-3 pb-2">
         <h2 className="mr-auto flex min-w-0 flex-wrap items-center gap-2 text-2xl font-semibold leading-tight">
           {t('auto.components.settings.AccountsPane.94d351af4a', 'AI Accounts')}
-          {model.isRemoteAccountScope && (
+          {model?.isRemoteAccountScope && (
             <SettingsHostBadge
               hostName={model.remoteServerName}
               lines={[
@@ -153,15 +168,17 @@ export function AccountDirectory({
             />
           )}
         </h2>
-        {!model.isRemoteAccountScope && (
+        {!model?.isRemoteAccountScope && (
           <span className="min-w-0 truncate text-settings-detail text-muted-foreground">
-            {model.accountRuntime.label}
+            {model?.accountRuntime.label ?? getHostRuntimeLabel(t)}
           </span>
         )}
       </div>
       {location}
-      <AccountSwitchingBehavior model={model} automaticSwitching={automaticSwitching} />
-      {model.isRemoteAccountScope ? (
+      {model && automaticSwitching && (
+        <AccountSwitchingBehavior model={model} automaticSwitching={automaticSwitching} />
+      )}
+      {model?.isRemoteAccountScope ? (
         <>
           <HostAccountSignInPrompt
             owner={model.accountOwner}
@@ -175,7 +192,7 @@ export function AccountDirectory({
           />
         </>
       ) : (
-        <CodexLoginLinkNotice />
+        model && <CodexLoginLinkNotice />
       )}
       {!searchingSettings && (
         <div className="flex items-center gap-2">
@@ -204,7 +221,15 @@ export function AccountDirectory({
               />
             )}
           </div>
-          {usage && (
+          {profiles && (
+            <AccountRowActionButton
+              icon={<RefreshCw className="size-3.5" />}
+              label={t('profiles.refreshAll', 'Refresh instance usage')}
+              pending={profiles.refreshing}
+              onClick={() => void profiles.refreshAll()}
+            />
+          )}
+          {model && usage && (
             <AccountRowActionButton
               icon={<RefreshCw className="size-3.5" />}
               label={t('accounts.directory.refresh', 'Refresh Claude and Codex usage')}
@@ -218,11 +243,21 @@ export function AccountDirectory({
           )}
         </div>
       )}
+      {profiles && (profiles.error || !agents.length) && (
+        <p role="status" className="text-sm text-muted-foreground">
+          {profiles.error
+            ? t('profiles.accountLoadFailed', 'Could not load instance accounts.')
+            : profiles.loading
+              ? t('profiles.loading', 'Loading local agents…')
+              : t('profiles.noInstances', 'Add an instance in Settings → Agents to see its usage.')}
+        </p>
+      )}
       <AccountQuery value={filter}>
         <ProviderDirectory value={{ expanded, reveal, all, searchingSettings, controls }}>
           <SettingsGroup bodyRef={body} className="not-has-[[data-provider-result]]:hidden">
             {children}
-            {!filter && !searchingSettings && (
+            {profiles && <ProfileCategories agents={agents} />}
+            {model && !filter && !searchingSettings && (
               <div className="-mx-5 hidden border-t border-border [[data-settings-group-body]:has(>[data-provider-setup])>&]:block">
                 <Button
                   variant="ghost-muted-inset"
@@ -264,5 +299,13 @@ export function AccountDirectory({
         </ProviderDirectory>
       </AccountQuery>
     </div>
+  )
+}
+
+export function ProfileAccountDirectory() {
+  return (
+    <NamedProfileAccountsProvider>
+      <AccountDirectory />
+    </NamedProfileAccountsProvider>
   )
 }

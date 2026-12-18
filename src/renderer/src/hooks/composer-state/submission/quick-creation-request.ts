@@ -54,6 +54,7 @@ export type QuickCreationRequestInput = {
   note: string
   creationStartup?: WorktreeCreationRequest['creationStartup']
   startupPlan: AgentStartupPlan | null
+  onInstanceReady?: QuickSubmitOptions['onInstanceReady']
   quickPrompt: string
   launchDraftPrompt: string | null | undefined
   promptDelivery: 'draft' | 'auto-submit'
@@ -63,6 +64,14 @@ export type QuickCreationRequestInput = {
 }
 
 export type QuickSubmitOptions = {
+  onInstanceReady?: (
+    worktreeId: string,
+    context?: {
+      prompt?: string
+      draftPrompt?: string
+      presentation?: 'focused' | 'background'
+    }
+  ) => void
   onLegacyPreparationFailure?: (error: unknown) => void
   setupOnly?: boolean
   launchChoice?: AgentLaunchChoice
@@ -80,6 +89,7 @@ export function buildQuickCreationRequest(
           Object.entries(input.memberBaseBranches).filter(([id]) => selection.has(id))
         )
       : input.memberBaseBranches
+  const readyCallback = input.onInstanceReady
   return {
     repoId: input.repoId,
     ...(input.ephemeralVmRecipe ? { ephemeralVmRecipe: input.ephemeralVmRecipe } : {}),
@@ -141,6 +151,14 @@ export function buildQuickCreationRequest(
     pendingFirstAgentMessageRename: input.pendingFirstAgentMessageRename,
     note: input.note,
     startupPlan: input.startupPlan,
+    onInstanceReady: readyCallback
+      ? (id, ctx) =>
+          readyCallback(id, {
+            ...ctx,
+            ...(input.quickPrompt ? { prompt: input.quickPrompt } : {}),
+            ...(input.launchDraftPrompt ? { draftPrompt: input.launchDraftPrompt } : {})
+          })
+      : undefined,
     quickPrompt: input.quickPrompt,
     ...(input.launchDraftPrompt ? { launchDraftPrompt: input.launchDraftPrompt } : {}),
     promptDelivery: input.promptDelivery,

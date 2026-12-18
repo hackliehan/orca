@@ -40,6 +40,8 @@ export async function prepareStructuredAgentSessionFork(
     location: input.location,
     provider: input.agent,
     agent: input.agent,
+    ...(record.agentProfile ? { agentProfile: record.agentProfile } : {}),
+    ...(record.codexProfile ? { codexProfile: record.codexProfile } : {}),
     accountHome: record.accountHome,
     runtimeKind: 'native' as const,
     options: {

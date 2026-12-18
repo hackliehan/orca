@@ -102,3 +102,79 @@ export const AgentLaunchSettingsMutation = lazyZodSchema(() =>
     z.object({ type: z.literal('environment-remove'), agent: Agent, name: Name }).strict()
   ])
 )
+
+export const LocalAgentProfileBinding = lazyZodSchema(() =>
+  z
+    .object({
+      executionHostId: z.literal('local'),
+      profileId: z.string().uuid(),
+      bindingRevision: z.string().regex(/^[a-f0-9]{64}$/)
+    })
+    .strict()
+)
+
+export const InstancePreferences = lazyZodSchema(() =>
+  z.strictObject({
+    opensAs: z.enum(['chat', 'terminal']),
+    model: ChoiceValue.optional(),
+    effort: ChoiceValue.optional(),
+    permission: z.enum([...AGENT_PERMISSION_CHOICES, 'default']).optional(),
+    args: Value.optional(),
+    env: z.record(Name, Value).optional()
+  })
+)
+export type InstancePreferences = z.infer<typeof InstancePreferences>
+
+export const AgentProfileMutation = lazyZodSchema(() => {
+  const binding = LocalAgentProfileBinding
+  const name = z.string().trim().min(1).max(100)
+  const executablePath = z
+    .string()
+    .startsWith('/')
+    .max(4096)
+    .refine((value) => !value.includes('\0'))
+  return z.discriminatedUnion('type', [
+    z.strictObject({
+      type: z.literal('save'),
+      binding: binding.optional(),
+      agent: Agent,
+      name,
+      command: ChoiceValue,
+      preferences: InstancePreferences
+    }),
+    z.object({ type: z.literal('create'), name, executablePath }).strict(),
+    z.object({ type: z.literal('rename'), binding, name }).strict(),
+    z.object({ type: z.literal('enable'), binding, enabled: z.boolean() }).strict(),
+    z.object({ type: z.literal('replace'), binding, executablePath }).strict(),
+    z.object({ type: z.literal('remove'), binding }).strict(),
+    z.object({ type: z.literal('default'), profileId: z.string().uuid().nullable() }).strict()
+  ])
+})
+
+export const AgentProfileTab = lazyZodSchema(() =>
+  z.union([z.strictObject({ sessionId: ChoiceValue }), z.strictObject({ paneKey: ChoiceValue })])
+)
+
+export const AgentProfileInspectCommand = lazyZodSchema(() =>
+  z.strictObject({
+    agent: Agent,
+    command: ChoiceValue,
+    binding: LocalAgentProfileBinding.optional()
+  })
+)
+
+export const AgentProfileAccountsQuery = lazyZodSchema(() =>
+  z
+    .object({
+      refresh: z.boolean().optional(),
+      cacheOnly: z.boolean().optional(),
+      missingOnly: z.boolean().optional(),
+      profileId: z
+        .string()
+        .regex(/^[a-zA-Z0-9_-]{1,100}$/)
+        .optional()
+    })
+    .strict()
+    .nullable()
+    .optional()
+)

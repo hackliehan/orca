@@ -261,9 +261,16 @@ function acquiredAccountHome(sessionId: string): AgentSessionAccountHome | undef
     : undefined
 }
 
+function ownsProfileChat({ provider, sessionId }: StructuredProviderSessionOwnership): boolean {
+  const store = getStructuredAgentSessionHost()?.deps.store
+  return provider === 'codex' && !!store?.getRecord(sessionId)?.codexProfile
+}
+
 export function assertLegacyAiVaultResumeAllowed(args: AiVaultPrepareSessionResumeArgs): void {
-  // A fork writes a new conversation, and preparing its home never writes this one.
-  const blocking = args.fork ? undefined : resumeOwnerships(args).find(terminalResumeBlocked)
+  // Ordinary forks create a copy, but a legacy launcher cannot carry an instance binding.
+  const blocking = resumeOwnerships(args).find(
+    (owner) => ownsProfileChat(owner) || (!args.fork && terminalResumeBlocked(owner))
+  )
   if (blocking) {
     refuseLegacyWriter(blocking)
   }
@@ -280,8 +287,8 @@ export async function assertLegacyAiVaultResumeCommandAllowed(
   await ensureStructuredAgentSessionHostUnlessRefused(ensureHost)
   for (const ownership of listOwnership()) {
     if (
-      terminalResumeBlocked(ownership) &&
-      invocations.some((invocation) => resumesOwnedSession(invocation, ownership))
+      invocations.some((invocation) => resumesOwnedSession(invocation, ownership)) &&
+      (terminalResumeBlocked(ownership) || ownsProfileChat(ownership))
     ) {
       refuseLegacyWriter(ownership)
     }

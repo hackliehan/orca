@@ -22,6 +22,10 @@ import {
   LEGACY_NATIVE_CHAT_VISUALS_DIR_ENV
 } from '../../../native-chat/conversation-files/native-chat-visuals-delivery'
 import { CODEX_SHORT_LIVED_PROBE_APP_SERVER_ARGS } from '../../../codex-cli/codex-read-only-app-server-args'
+import { tokenizeStartupCommand } from '../../../../shared/agent-launch/startup/tui-agent-startup-shell'
+import { prepareInstance } from '../../../agent-launch/named-agent-profile-store'
+import { checkCodexProfile, profileEnvironment } from '../../../agent-launch/named-codex-chat'
+import { CODEX_WRAPPER_ENV_TO_DELETE } from '../../../agent-launch/named-codex-terminal'
 import type { CodexSession } from './codex-structured-session-state'
 
 export type CodexProviderInvocationDeps = CodexStructuredInvocationDeps & {
@@ -134,6 +138,45 @@ export async function runCodexProviderAppServer<T>(
   const { codexHome = requireLegacyAgentSessionAccountHome(record.accountHome).path, ...session } =
     options
   const cwd = await codexProviderProbeCwd(record, invocation)
+  if (record.codexProfile) {
+    const profile = record.codexProfile
+    const { chat, preferences } = await prepareInstance(profile.binding, 'codex')
+    const parsed = tokenizeStartupCommand(preferences?.args ?? '', 'posix')
+    if (!parsed.ok) {
+      throw new Error('agent_profile_invalid_arguments')
+    }
+    const baseEnv = Object.fromEntries(
+      Object.entries((await invocation.resolveEnvironment?.()) ?? {}).filter(
+        (entry): entry is [string, string] => entry[1] !== undefined
+      )
+    )
+    const env = profileEnvironment({ ...baseEnv, ...preferences?.env })
+    return runCodexAppServerSession(
+      {
+        command: chat.command,
+        args: [
+          ...codexStructuredLaunchArgs(parsed.tokens),
+          ...CODEX_SHORT_LIVED_PROBE_APP_SERVER_ARGS
+        ],
+        cwd,
+        cliPath: chat.command,
+        env,
+        envToDelete: [
+          ...CODEX_WRAPPER_ENV_TO_DELETE,
+          NATIVE_CHAT_SCRATCH_DIR_ENV,
+          LEGACY_NATIVE_CHAT_VISUALS_DIR_ENV
+        ],
+        ...session
+      },
+      async (rpc) => {
+        await checkCodexProfile(rpc, profile, {
+          init: rpc.initializeResult,
+          home: codexHome
+        })
+        return body(rpc, cwd)
+      }
+    )
+  }
   const { command, prefixArgs, environment } = await resolveCodexStructuredInvocation({
     ...invocation,
     ...(options.signal ? { signal: options.signal } : {}),

@@ -44,7 +44,14 @@ Run's Tasks and workers (`run-create`, `task-create`, `task-list`,
 `worker-list`) so they reach the same Orca; a start on a paired server takes
 `--on <server>` instead.
 
-`<agent>` is an Orca agent id: one the user named, else the agent you are
+On the local Mac, when the user names a configured agent instance, pass the
+exact instance name with the `profile:` prefix, for example
+`--agent profile:codex-jose` or `--agent profile:agy-us`. Quote the whole
+selector if it contains spaces. Use `profile:<id>` for duplicate names.
+Keep that selection on retries. If the instance is missing, disabled or
+changed, stop and report the refusal. Never substitute a different account.
+
+Otherwise, `<agent>` is an Orca agent id: one the user named, else the agent you are
 running as when the worker shares your execution host. Otherwise, such as a
 different SSH/WSL host or `--on`, ask the user. `worker-start` does not check
 that the CLI is installed; a missing one fails as an `agent_readiness` timeout.

@@ -1,15 +1,20 @@
 import { useCallback, useMemo } from 'react'
-import { Maximize2, Minimize2, Minus } from 'lucide-react'
+import { Bot, Maximize2, Minimize2, Minus } from 'lucide-react'
+import { toast } from 'sonner'
 import { Button } from '@/components/ui/button'
 import { Tooltip, TooltipContent, TooltipTrigger } from '@/components/ui/tooltip'
 import { getAgentCatalog } from '@/lib/agent-catalog/agent-catalog'
 import { AgentIcon } from '@/components/agent/icons/AgentIcon'
+import { launchDefaultInstance } from '@/components/agent/instance-launch'
+import { profileFailure, useNamedCodexProfiles } from '@/components/agent/use-named-codex-profiles'
 import { focusTerminalTabSurface } from '@/components/terminal-pane/input/focus/focus-terminal-tab-surface'
 import { launchAgentInNewTabWithOutcome } from '@/lib/agent-session/launch/new-tab/launch-agent-in-new-tab'
 
 import { createNonSecureContextUuid } from '../../../../shared/identifiers/non-secure-context-uuid'
 import { useAppStoreKey } from '@/store/use-app-store-keys'
 import { FLOATING_TERMINAL_WORKTREE_ID } from '../../../../shared/workspace/identity/floating-workspace-id'
+import { parsePaneKey } from '../../../../shared/workspace-layout/stable-pane-id'
+import { structuredAgentSessionTabId } from '../../../../shared/agent-session/view/structured-agent-session-projection'
 import {
   DEFAULT_DISABLED_TUI_AGENTS,
   isTuiAgentEnabled
@@ -36,6 +41,12 @@ export function FloatingTerminalWindowControls({
   onMinimize
 }: FloatingTerminalWindowControlsProps): React.JSX.Element {
   const t = useTranslate()
+  const {
+    active: profilesActive,
+
+    profiles,
+    defaultProfileId
+  } = useNamedCodexProfiles(true)
   const defaultTuiAgent = useAppStoreKey(
     'settings',
     (settings) => settings?.defaultTuiAgent ?? null
@@ -49,7 +60,12 @@ export function FloatingTerminalWindowControls({
     'settings',
     (settings) => settings?.disabledTuiAgents ?? DEFAULT_DISABLED_TUI_AGENTS
   )
+  const hasNamedDefault = profilesActive && defaultProfileId !== null
+  const namedDefault = hasNamedDefault
+    ? profiles?.find((entry) => entry.binding.profileId === defaultProfileId)
+    : undefined
   const defaultAgent =
+    !profilesActive &&
     defaultTuiAgent &&
     defaultTuiAgent !== 'blank' &&
     isTuiAgentEnabled(defaultTuiAgent, disabledTuiAgents)
@@ -63,7 +79,48 @@ export function FloatingTerminalWindowControls({
     [defaultAgent]
   )
 
+  const launchNamedDefault = useCallback(() => {
+    if (!defaultProfileId) {
+      return
+    }
+    void launchDefaultInstance(
+      defaultProfileId,
+      FLOATING_TERMINAL_WORKTREE_ID,
+      undefined,
+      () => true,
+      { presentation: 'background' }
+    ).then((result) => {
+      if (!result) {
+        return
+      }
+      if (result.outcome.kind === 'terminal') {
+        const tabId = result.outcome.paneKey
+          ? parsePaneKey(result.outcome.paneKey)?.tabId
+          : undefined
+        if (tabId) {
+          setActiveTabForWorktree(FLOATING_TERMINAL_WORKTREE_ID, tabId)
+          activateTab(tabId)
+          focusTerminalTabSurface(tabId)
+        }
+        return
+      }
+      if (result.outcome.kind === 'structured') {
+        const tabId = result.outcome.tabId ?? structuredAgentSessionTabId(result.outcome.sessionId)
+        setActiveTabForWorktree(FLOATING_TERMINAL_WORKTREE_ID, tabId)
+        activateTab(tabId)
+      }
+    })
+  }, [activateTab, defaultProfileId, setActiveTabForWorktree])
+
   const launchDefaultAgent = useCallback(() => {
+    if (hasNamedDefault) {
+      if (!namedDefault || !namedDefault.enabled) {
+        toast.error(profileFailure(new Error('agent_profile_unavailable')))
+        return
+      }
+      launchNamedDefault()
+      return
+    }
     if (!defaultAgent) {
       return
     }
@@ -85,11 +142,26 @@ export function FloatingTerminalWindowControls({
     setActiveTabForWorktree(FLOATING_TERMINAL_WORKTREE_ID, result.surface.tabId)
     activateTab(result.surface.tabId)
     focusTerminalTabSurface(result.surface.tabId)
-  }, [activateTab, defaultAgent, setActiveTabForWorktree])
+  }, [
+    activateTab,
+    defaultAgent,
+    hasNamedDefault,
+    launchNamedDefault,
+    namedDefault,
+    setActiveTabForWorktree
+  ])
+
+  const buttonLabel = hasNamedDefault
+    ? namedDefault
+      ? namedDefault.enabled
+        ? namedDefault.name
+        : `${namedDefault.name} (${t('profiles.disabled', 'Disabled')})`
+      : t('profiles.invalid', 'Instance unavailable')
+    : (defaultAgentLabel ?? defaultAgent)
 
   return (
     <div className="flex items-center gap-1 px-2" data-floating-terminal-no-drag>
-      {defaultAgent ? (
+      {hasNamedDefault || defaultAgent ? (
         <Tooltip>
           <TooltipTrigger asChild>
             <Button
@@ -100,18 +172,26 @@ export function FloatingTerminalWindowControls({
               aria-label={t(
                 'auto.components.floating.terminal.FloatingTerminalWindowControls.648352c51f',
                 'Open {{value0}} in floating workspace',
-                { value0: defaultAgentLabel ?? defaultAgent }
+                { value0: buttonLabel ?? '' }
               )}
               onClick={launchDefaultAgent}
             >
-              <AgentIcon agent={defaultAgent} size={14} />
+              {hasNamedDefault ? (
+                namedDefault ? (
+                  <AgentIcon agent={namedDefault.baseAgent} size={14} />
+                ) : (
+                  <Bot className="size-3.5" />
+                )
+              ) : (
+                <AgentIcon agent={defaultAgent!} size={14} />
+              )}
             </Button>
           </TooltipTrigger>
           <TooltipContent side="bottom" sideOffset={6}>
             {t(
               'auto.components.floating.terminal.FloatingTerminalWindowControls.648352c51f',
               'Open {{value0}} in floating workspace',
-              { value0: defaultAgentLabel ?? defaultAgent }
+              { value0: buttonLabel ?? '' }
             )}
           </TooltipContent>
         </Tooltip>

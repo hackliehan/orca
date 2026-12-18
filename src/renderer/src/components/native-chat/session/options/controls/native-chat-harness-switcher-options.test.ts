@@ -1,5 +1,8 @@
 import { describe, expect, it } from 'vitest'
-import { buildHarnessSwitcherChatEntries } from './native-chat-harness-switcher-options'
+import {
+  buildHarnessSwitcherChatEntries,
+  liveHarnessPick
+} from './native-chat-harness-switcher-options'
 import type { AgentPickerEntry } from '../../../../../../../shared/agent-launch/picker/agent-launch-picker'
 import { agentPickerModels } from '../../../../../../../shared/agent-launch/picker/agent-launch-picker-catalog'
 import type { SessionOptionDescriptor } from '../../../../../../../shared/native-chat/input/native-chat-session-options'
@@ -199,5 +202,92 @@ describe('buildHarnessSwitcherChatEntries', () => {
     expect(models.map((item) => item.id)).toEqual(['openai/gpt-6.2-astra', 'openai/gpt-6.3-astra'])
     expect(models[0]?.efforts).toEqual([{ value: 'high', label: 'high' }])
     expect(models[1]?.label).toBe('GPT-6.3 Astra')
+  })
+
+  it('isolates profile-scoped sessions from global host catalog models', () => {
+    const globalAgyEntry: AgentPickerEntry = {
+      agent: 'antigravity',
+      label: 'Antigravity',
+      rows: [],
+      surfaces: ['chat'],
+      defaultSurface: 'chat',
+      terminal: {},
+      structured: {},
+      catalog: {
+        origin: 'probe',
+        fetchedAt: 100,
+        models: [
+          {
+            id: 'global-only-model',
+            label: 'Global Only',
+            isDefault: true,
+            efforts: [{ value: 'low', label: 'Low' }]
+          }
+        ]
+      },
+      catalogRead: 'settled'
+    }
+    const profileModels = [
+      {
+        id: 'gemini-4-carbon',
+        label: 'Gemini 4 Carbon',
+        isDefault: true,
+        efforts: [
+          { value: 'low', label: 'Low' },
+          { value: 'high', label: 'High' }
+        ]
+      }
+    ]
+    const [active] = buildHarnessSwitcherChatEntries(
+      [globalAgyEntry],
+      'antigravity',
+      'antigravity',
+      undefined,
+      liveModel,
+      [],
+      { profileScoped: true, sessionModels: profileModels }
+    )
+    const models = active ? agentPickerModels(active, 'chat') : []
+    expect(models.map((item) => item.id)).toEqual(['gemini-4-carbon'])
+    expect(models[0]?.efforts.map((choice) => choice.value)).toEqual(['low', 'high'])
+  })
+})
+
+describe('liveHarnessPick', () => {
+  it('preserves effort when switching from an effort-less model (such as Orchestrator) to a model with effort', () => {
+    const orchestratorModel: SessionOptionDescriptor = {
+      id: 'model',
+      category: 'model',
+      label: 'Model',
+      transport: 'agent-session',
+      settable: true,
+      valueSource: 'reported',
+      kind: {
+        type: 'select',
+        currentValue: 'gemini-pro-orchestrator-neon',
+        choices: [
+          { value: 'gemini-pro-orchestrator-neon', label: 'Orchestrator (Neon)' },
+          { value: 'gemini-4-carbon', label: 'Gemini 4 Carbon' }
+        ]
+      }
+    }
+    const writes = liveHarnessPick({ model: 'gemini-4-carbon', effort: 'high' }, [
+      orchestratorModel
+    ])
+    expect(writes.map(([row, value]) => [row.id, value])).toEqual([
+      ['model', 'gemini-4-carbon'],
+      ['effort', 'high']
+    ])
+  })
+
+  it('re-sends matching effort when switching models so target model receives it explicitly', () => {
+    const writes = liveHarnessPick({ model: 'claude-custom-remote', effort: 'high' }, [
+      liveModel,
+      liveEffort
+    ])
+    expect(writes.map(([row, value]) => [row.id, value])).toEqual([
+      ['model', 'claude-custom-remote'],
+      ['effort', 'high']
+    ])
   })
 })

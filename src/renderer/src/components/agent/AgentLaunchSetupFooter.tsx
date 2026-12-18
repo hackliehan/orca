@@ -16,6 +16,8 @@ import type {
 import type { AgentPickerEdit } from '../../../../shared/agent-launch/picker/agent-launch-picker-edits'
 import { AgentLaunchSetupPermission } from './AgentLaunchSetupPermission'
 import { AgentLaunchEffortColumn } from './AgentLaunchEffortColumn'
+import { AntigravityOrchestratorBar } from './AntigravityOrchestratorBar'
+import type { AntigravityOrchestratorPreset } from '../../../../shared/agent-session/options/catalog-providers/antigravity-orchestrator-presets'
 import {
   agentPickerButtonOrder,
   type AgentPickerDraft,
@@ -205,6 +207,7 @@ export function AgentLaunchSetupSelectFooter({
   disabled,
   density = 'model',
   effortSlot,
+  orchestrator,
   onEdit,
   children
 }: {
@@ -218,10 +221,28 @@ export function AgentLaunchSetupSelectFooter({
   density?: 'model' | 'switcher'
   /** The column beside the models; effort and speed go there, so the tray holds only the rest. */
   effortSlot?: HTMLElement | null
+  /** Active Antigravity Orchestrator preset switcher when multiple ACP Orchestrator presets exist. */
+  orchestrator?: {
+    presets: readonly AntigravityOrchestratorPreset[]
+    activePreset: AntigravityOrchestratorPreset
+    onSelectPreset: (modelId: string) => void
+  } | null
   onEdit: (edit: AgentPickerEdit) => void
   children?: ReactNode
 }): React.JSX.Element | null {
   if (density === 'switcher') {
+    if (installed && orchestrator) {
+      return (
+        <div className="flex min-h-[38px] shrink-0 flex-col justify-center border-t border-border px-2.5 py-1.5">
+          <AntigravityOrchestratorBar
+            presets={orchestrator.presets}
+            activePreset={orchestrator.activePreset}
+            disabled={disabled}
+            onSelectPreset={orchestrator.onSelectPreset}
+          />
+        </div>
+      )
+    }
     return (
       <div className="flex h-[38px] shrink-0 flex-col justify-center border-t border-border px-2.5">
         <AgentLaunchSetupOptionBar
@@ -251,7 +272,8 @@ export function AgentLaunchSetupSelectFooter({
       : null
   const hasFooter =
     showOptions &&
-    ((!optionsDocked && optionRows.length > 0) ||
+    (Boolean(orchestrator) ||
+      (!optionsDocked && optionRows.length > 0) ||
       Boolean(entry.keptSetup?.permissions) ||
       Boolean(children))
   if (!hasFooter) {
@@ -267,7 +289,14 @@ export function AgentLaunchSetupSelectFooter({
     >
       {showOptions ? (
         <>
-          {optionsDocked ? null : (
+          {orchestrator ? (
+            <AntigravityOrchestratorBar
+              presets={orchestrator.presets}
+              activePreset={orchestrator.activePreset}
+              disabled={disabled}
+              onSelectPreset={orchestrator.onSelectPreset}
+            />
+          ) : optionsDocked ? null : (
             <AgentLaunchSetupOptionBar
               entry={entry}
               optionRows={optionRows}

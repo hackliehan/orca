@@ -1,3 +1,4 @@
+import { profileWorkerMode, type resolveWorkerProfile } from './worker-agent-profile'
 import type { TuiAgent } from '../../../../../../../../shared/agent-launch/catalog/tui-agent'
 import { isTuiAgent } from '../../../../../../../../shared/agent-launch/catalog/tui-agent-config'
 import type { AgentLaunchModeReceipt as WorkerStartModeReceipt } from '../../../../../../../../shared/agent-launch/contracts/agent-launch-intent'
@@ -34,6 +35,7 @@ export async function preflightWorkerLaunchMode(
     chat: OrcaSessionId | null
     reopensTerminal?: true
     resolvedLaunch: {
+      profile?: Awaited<ReturnType<typeof resolveWorkerProfile>>
       launch: {
         preferences: AgentLaunchPreferences | undefined
         receipt: OrchestrationWorkerLaunchReceipt
@@ -42,18 +44,35 @@ export async function preflightWorkerLaunchMode(
     }
   }
 ) {
+  const { profile } = args.resolvedLaunch
   const decided = lineageModeForResolvedAgent(args.runtime, args.mode, args)
-  const mode = chatWorkerMode(
-    await preflightWorkerAgentOnHost({
-      runtime: args.runtime,
-      agent: args.agent,
-      resolvedWorktree: args.resolvedWorktree,
-      creationTarget: args.creationTarget,
-      terminal: args.params.terminal,
-      mode: decided
-    }),
-    args.chat
-  )
+  const requestedSurface =
+    args.params.terminal !== undefined
+      ? ('terminal' as const)
+      : decided.reason === 'requested'
+        ? decided.mode === 'structured'
+          ? ('chat' as const)
+          : ('terminal' as const)
+        : undefined
+  const mode = profile
+    ? await profileWorkerMode(
+        args.runtime,
+        profile,
+        args.creationTarget ?? { worktreeId: args.resolvedWorktree!.id },
+        args.creationTarget?.repoSelector ?? args.resolvedWorktree!.repoId,
+        requestedSurface
+      )
+    : chatWorkerMode(
+        await preflightWorkerAgentOnHost({
+          runtime: args.runtime,
+          agent: args.agent,
+          resolvedWorktree: args.resolvedWorktree,
+          creationTarget: args.creationTarget,
+          terminal: args.params.terminal,
+          mode: decided
+        }),
+        args.chat
+      )
   const settled = settleWorkerLaunchPreferencesForMode(
     args.agent,
     args.reopensTerminal ? 'terminal' : mode.mode,

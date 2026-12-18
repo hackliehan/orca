@@ -1,3 +1,4 @@
+import { namedCodexStructuredLaunch } from './named-codex-structured-launch'
 import { deliverHostMcpServers } from '../../../mcp-servers/session-host-mcp-delivery'
 import { codexPooledRunOf } from '../../app-server/shared-servers/codex-shared-server-kept-runs'
 import { pinProviderRelayFront } from '../../../provider-relay/provider-relay-front-pins'
@@ -154,22 +155,27 @@ export function codexStructuredLaunchPart(
 ): StructuredAgentLaunchPartResolver<CodexStructuredLaunch> {
   return async (basis) => {
     const { record } = basis
+    const named = record.codexProfile ? await namedCodexStructuredLaunch(basis) : null
     const recordHome = requireLegacyAgentSessionAccountHome(record.accountHome)
-    const { command, prefixArgs, configuredProgram } = await resolveCodexStructuredInvocation({
-      ...(deps.resolveCommand ? { resolveCommand: deps.resolveCommand } : {}),
-      refreshEnvironmentAfterMiss: basis.refreshAfterMissingProgram,
-      resolveWorkingDirectory: basis.launchDirectory,
-      resolveEnvironment: basis.environment
-    })
-    const environment = await basis.environment()
-    const args = codexStructuredLaunchArgs(await deps.resolveLaunchArgs())
+    const { command, prefixArgs, configuredProgram } = named
+      ? { command: named.launch.command, prefixArgs: [], configuredProgram: named.launch.command }
+      : await resolveCodexStructuredInvocation({
+          ...(deps.resolveCommand ? { resolveCommand: deps.resolveCommand } : {}),
+          refreshEnvironmentAfterMiss: basis.refreshAfterMissingProgram,
+          resolveWorkingDirectory: basis.launchDirectory,
+          resolveEnvironment: basis.environment
+        })
+    const environment = named?.env ?? (await basis.environment())
+    const args = named ? [] : codexStructuredLaunchArgs(await deps.resolveLaunchArgs())
     const head = agentSessionProviderHandleChainHead(record.providerHandleChain)
     const resumeThreadId = head?.handle.nativeId ?? null
     // Match the first turn's model to avoid duplicate prompt injection on a model switch.
     const model = record.options?.model
     const visuals = await basis.visuals()
     const launchDirectory = await basis.launchDirectory()
-    const preparedSelection = await deps.prepareLaunchAccountHome?.(record, launchDirectory)
+    const preparedSelection = named
+      ? null
+      : await deps.prepareLaunchAccountHome?.(record, launchDirectory)
     const preparedAccount: CodexPreparedLaunchAccount | null =
       preparedSelection && 'home' in preparedSelection ? preparedSelection : null
     const selectedHome: AgentSessionAccountHome | null | undefined = preparedAccount
@@ -227,6 +233,7 @@ export function codexStructuredLaunchPart(
     // Turns written since this thread's creation fence ran on it, even before Codex echoed the send.
     // Ephemeral read-only threads are never saved to disk, so a cold retry always replaces them.
     const supersedeIfUnsaved =
+      !named &&
       resumeThreadId !== null &&
       head?.origin === 'created' &&
       (basis.readOnly !== null ||
@@ -245,7 +252,15 @@ export function codexStructuredLaunchPart(
         // A token this app's tool relay issued for this run ends with it, so the agent does too.
         ...(tools.appBound ? { appBoundGrants: true as const } : {}),
         // Before the user's args: a later -c table replaces this one, so their hooks.state wins.
-        args: [...prefixArgs, ...codexOrcaHooksOffArgs(codexHome), ...args, 'app-server'],
+        args: named?.launch.args ?? [
+          ...prefixArgs,
+          ...codexOrcaHooksOffArgs(codexHome),
+          ...args,
+          'app-server'
+        ],
+        ...(record.codexProfile
+          ? { profileBinding: record.codexProfile.binding, codexProfile: record.codexProfile }
+          : {}),
         codexHome: accountHome.path,
         launchAccount,
         resumeThreadId,
@@ -273,7 +288,9 @@ export function codexStructuredLaunchPart(
       },
       env: withNativeChatVisualsEnv(
         withSessionMcpToolsEnv(
-          { ...environment, ...(accountHome.path ? { CODEX_HOME: accountHome.path } : {}) },
+          named
+            ? environment
+            : { ...environment, ...(accountHome.path ? { CODEX_HOME: accountHome.path } : {}) },
           tools
         ),
         visuals
@@ -281,10 +298,11 @@ export function codexStructuredLaunchPart(
       commandEnv: tools.commandEnv,
       // Clear inherited scratch paths that may belong to another chat.
       inheritedEnvToDelete: [
+        ...(named?.inheritedEnvToDelete ?? []),
         ...(visuals ? [] : [NATIVE_CHAT_SCRATCH_DIR_ENV]),
         LEGACY_NATIVE_CHAT_VISUALS_DIR_ENV
       ],
-      cliRuntimeCommand: command
+      ...(!named ? { cliRuntimeCommand: command } : {})
     }
   }
 }

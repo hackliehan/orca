@@ -1,3 +1,4 @@
+import { sameAgentProfileBinding } from '../../../agent-launch/contracts/named-agent-profile'
 import type { SleepingAgentSessionRecord, SleepingAgentLaunchConfig } from '../agent-session-resume'
 import { agentProviderSessionsEqual } from './agent-provider-session-equality'
 import { agentMainAgentVerdict } from '../../../agent-status/lifecycle/agent-main-agent-verdict'
@@ -10,6 +11,10 @@ export function launchConfigsEqual(
     return a === b
   }
   if (
+    ((a.profileBinding || b.profileBinding) &&
+      (!a.profileBinding ||
+        !b.profileBinding ||
+        !sameAgentProfileBinding(a.profileBinding, b.profileBinding))) ||
     a.agentCommand !== b.agentCommand ||
     a.agentArgs !== b.agentArgs ||
     a.ompResumeFilePath !== b.ompResumeFilePath

@@ -1,3 +1,4 @@
+import type { AgentSessionRecord } from '../../../shared/agent-session/lifecycle/agent-session-record'
 import type { StructuredAgentResolutionOperation } from '../agent-launch/structured-agent-command-resolution'
 import type { AgentSessionAccountHome } from '../../../shared/agent-session/lifecycle/accounts/agent-session-account-home'
 import type { AgentModelCatalogSuccess } from './agent-model-catalog-entry'
@@ -12,6 +13,13 @@ export type AgentModelCatalogProgress = ((
 }
 
 export type AgentModelCatalogResolvedProbe = {
+  local?: {
+    builtIn?: boolean
+    model?: string
+    effort?: string
+    models?: AgentModelCatalogSuccess['models']
+    fetchedAt?: number
+  }
   identity: unknown
   inputStamp?: string
   /** `operation` owns the run; it defaults to the one the invocation was resolved under. */
@@ -37,6 +45,14 @@ export type AgentModelCatalogProbe = ((
     publish?: AgentModelCatalogProgress
   }
 ) => Promise<AgentModelCatalogSuccess>) & {
+  resolveInstance?: (
+    record: Pick<
+      AgentSessionRecord,
+      'sessionId' | 'provider' | 'accountHome' | 'location' | 'agentProfile' | 'codexProfile'
+    >,
+    cwd: string,
+    operation?: StructuredAgentResolutionOperation
+  ) => Promise<AgentModelCatalogResolvedProbe>
   resolveLegacy?: (
     home: AgentSessionAccountHome,
     operation?: StructuredAgentResolutionOperation,

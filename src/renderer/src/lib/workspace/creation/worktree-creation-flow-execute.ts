@@ -206,6 +206,11 @@ export async function executeWorktreeCreation(
       focusOnCompletion: false,
       ownedElsewhere: true
     })
+    if (
+      (worktree.hostId ?? creationHostId ?? LOCAL_EXECUTION_HOST_ID) === LOCAL_EXECUTION_HOST_ID
+    ) {
+      request.onInstanceReady?.(worktree.id, { presentation: 'background' })
+    }
     return
   }
 
@@ -223,6 +228,14 @@ export async function executeWorktreeCreation(
     creationHostId,
     shouldActivateOnCompletion
   })
+  if ((worktree.hostId ?? creationHostId ?? LOCAL_EXECUTION_HOST_ID) === LOCAL_EXECUTION_HOST_ID) {
+    request.onInstanceReady?.(worktree.id, {
+      presentation:
+        shouldActivateOnCompletion && !preparedRequest.suppressTerminalFocusOnCompletion
+          ? 'focused'
+          : 'background'
+    })
+  }
 }
 
 /** A refused request may beat host status there; one forced check lets the failed card offer Re-pair. */

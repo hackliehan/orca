@@ -1,3 +1,4 @@
+import { useProfileTabLabel } from './use-profile-tab-label'
 import { ContextMenu, ContextMenuTrigger } from '@/components/ui/context-menu'
 import { chatPaneAddressTabId } from '../../../../../shared/agent-session/view/structured-agent-session-projection'
 import React, { useCallback, useEffect } from 'react'
@@ -189,20 +190,26 @@ export default function SortableTab({
   const handleMenuOpenChange = useTabContextMenuOpening(setMenuOpen, retirePendingActivation)
   const slotProps = useTabStripSlotProps(tab.id, isActive)
   const tabTitle = tab.customTitle ?? tab.title
+  const profileLabel = useProfileTabLabel(
+    tab,
+    nativeChat?.sessionId,
+    Boolean(nativeChat || tabAgent || tab.launchAgent)
+  )
+  const accessibleTabTitle = profileLabel ? `${profileLabel} · ${tabTitle}` : tabTitle
   const titleNode = fork ? <ForkMarkedName name={displayTitle} iconMark /> : displayTitle
   const tabRoot = (
     <div
       ref={setNodeRef}
       data-testid="sortable-tab"
       data-tab-id={tab.id}
-      data-tab-title={tabTitle}
+      data-tab-title={accessibleTabTitle}
       data-pinned={isPinned ? 'true' : 'false'}
       // Expose rendered selection so E2E catches visual regressions missed by store-only assertions.
       data-active={isActive ? 'true' : 'false'}
       data-agent-activity-status={activityStatus}
       data-bot-home={isBotHome ? '' : undefined}
       // The drag handle's describedby owns the description, so the names join the tab's name.
-      aria-label={identityDetail ? `${tabTitle}, ${identityDetail}` : undefined}
+      aria-label={identityDetail ? `${accessibleTabTitle}, ${identityDetail}` : undefined}
       {...attributes}
       {...dragListeners}
       className={`w-full group relative flex items-center h-pill px-2 text-xs cursor-pointer select-none ${getDropIndicatorClasses(dropIndicator ?? null)} ${getTabRootStateClasses(isActive)}`}
@@ -268,6 +275,7 @@ export default function SortableTab({
         />
       ) : (
         <span className={`${TAB_LABEL_WIDTH_CLASSES} mr-1 ${isBotHome ? 'font-semibold' : ''}`}>
+          {profileLabel && <>{profileLabel} · </>}
           {titleNode}
         </span>
       )}

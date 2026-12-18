@@ -12,6 +12,8 @@ import type { NewWorkspaceComposerCardProps } from './new-workspace-composer-car
 
 type NewWorkspaceComposerAgentSectionProps = Pick<
   NewWorkspaceComposerCardProps,
+  | 'instancePicker'
+  | 'instanceSelected'
   | 'quickAgent'
   | 'agentSurfaceRows'
   | 'agentPickerDraft'
@@ -31,6 +33,8 @@ type NewWorkspaceComposerAgentSectionProps = Pick<
 }
 
 export function NewWorkspaceComposerAgentSection({
+  instancePicker,
+  instanceSelected,
   quickAgent,
   agentSurfaceRows,
   detectedAgentIds,
@@ -98,20 +102,25 @@ export function NewWorkspaceComposerAgentSection({
             </TooltipContent>
           </Tooltip>
         </div>
-        <AgentLaunchPicker
-          model={agentSurfaceRows?.model ?? { state: 'loading', placeholderCount: 2 }}
-          agent={quickAgent}
-          value={agentPickerDraft}
-          cli={agentSurfaceRows?.selection.cli === true}
-          getPendingEntries={pending ? getPendingEntries : undefined}
-          setupDisabled={agentSetupDisabled}
-          onTriggerEnter={createDisabled ? undefined : onCreate}
-          emptyLabel={t('auto.components.agent.AgentCombobox.986f946354', 'Blank Terminal')}
-          defaultAgent={defaultTuiAgent}
-          onSetDefault={onSetDefaultAgent}
-          onSelectBlankTerminal={() => onQuickAgentChange(null)}
-          onPick={(agent, draft, entry) => onQuickAgentChange(agent, draft?.surface, draft, entry)}
-        />
+        {instancePicker}
+        {!instanceSelected && (
+          <AgentLaunchPicker
+            model={agentSurfaceRows?.model ?? { state: 'loading', placeholderCount: 2 }}
+            agent={quickAgent}
+            value={agentPickerDraft}
+            cli={agentSurfaceRows?.selection.cli === true}
+            getPendingEntries={pending ? getPendingEntries : undefined}
+            setupDisabled={agentSetupDisabled}
+            onTriggerEnter={createDisabled ? undefined : onCreate}
+            emptyLabel={t('auto.components.agent.AgentCombobox.986f946354', 'Blank Terminal')}
+            defaultAgent={defaultTuiAgent}
+            onSetDefault={onSetDefaultAgent}
+            onSelectBlankTerminal={() => onQuickAgentChange(null)}
+            onPick={(agent, draft, entry) =>
+              onQuickAgentChange(agent, draft?.surface, draft, entry)
+            }
+          />
+        )}
       </div>
 
       <div className="!mb-2 flex items-center gap-2">

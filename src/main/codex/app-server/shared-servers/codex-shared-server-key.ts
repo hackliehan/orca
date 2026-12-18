@@ -2,6 +2,7 @@ import { createHash, randomUUID } from 'node:crypto'
 import { stat } from 'node:fs/promises'
 import { homedir } from 'node:os'
 import { isAbsolute } from 'node:path'
+import type { AgentProfileBinding } from '../../../../shared/agent-launch/contracts/named-agent-profile'
 import {
   ORCA_AGENT_SESSION_ID_ENV,
   ORCA_AGENT_SESSION_SPAWN_TOKEN_ENV
@@ -34,6 +35,7 @@ export type CodexSharedServerFreshStartCheck = (
 
 export type CodexSharedServerOpenOptions = {
   sessionId: string
+  profileBinding?: AgentProfileBinding
   /** Its run may outlive this app; false for a chat whose tools end with it (a bot's). */
   keepable?: boolean
   /** skills/extraRoots/set replaces the whole process's list, so the roots are part of the key. */
@@ -79,7 +81,8 @@ export async function codexSharedServerSpec(
   launch: CodexAppServerLaunch,
   skillRoots: readonly string[],
   codexVersion: string | null = null,
-  launchAccount?: CodexLaunchAccountBinding
+  launchAccount?: CodexLaunchAccountBinding,
+  profileBinding?: AgentProfileBinding
 ): Promise<CodexSharedServerSpec> {
   const generation = await launchGeneration(launch, codexVersion)
   const configs = configValues(launch.args)
@@ -110,6 +113,8 @@ export async function codexSharedServerSpec(
     .update(
       JSON.stringify({
         command: launch.command,
+        // A wrapper may select credentials only after the server is spawned.
+        profileBinding,
         generation,
         args,
         env: Object.entries(env).sort(([a], [b]) => (a < b ? -1 : a > b ? 1 : 0)),

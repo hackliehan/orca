@@ -10,6 +10,7 @@ export function AgentPickerModelRow({
   value,
   label,
   detail,
+  keywords,
   legacy,
   current,
   disabled,
@@ -19,6 +20,8 @@ export function AgentPickerModelRow({
   label: string
   /** Tells apart rows that share a name (one model from two providers). */
   detail?: string
+  /** Extra search terms matched in local model filtering. */
+  keywords?: readonly string[]
   /** Marks a searched legacy model row with the shared Legacy tag. */
   legacy?: boolean
   current: boolean
@@ -29,7 +32,7 @@ export function AgentPickerModelRow({
   return (
     <CommandItem
       value={value}
-      keywords={detail ? [label, detail] : [label]}
+      keywords={keywords ? [...keywords] : detail ? [label, detail] : [label]}
       selection="palette"
       disabled={disabled}
       data-current={current}

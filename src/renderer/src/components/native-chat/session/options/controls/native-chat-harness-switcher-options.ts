@@ -12,10 +12,9 @@ import {
 } from '../../../../../../../shared/agent-session/options/model-catalog/agent-model-catalog-ownership'
 import type { StructuredAgentId } from '../../../../../../../shared/agent-session/lifecycle/provider-handles/agent-session-provider-handle'
 import type { StructuredAgentSessionTargetSelection } from '../../../../../../../shared/agent-session/requests/structured-agent-session-send-mutation'
-import type {
-  SessionOptionDescriptor,
-  SessionOptionValue
-} from '../../../../../../../shared/native-chat/input/native-chat-session-options'
+import type { SessionOptionDescriptor } from '../../../../../../../shared/native-chat/input/native-chat-session-options'
+import { descriptorValue, liveHarnessPick, PICKED_IDS } from './native-chat-live-harness-pick'
+export { liveHarnessPick }
 import {
   nativeChatSessionChoiceLabel,
   nativeChatSessionChoiceShortLabel,
@@ -55,14 +54,6 @@ export function switchModelLabel(
   return entry.catalog.models.find((item) => item.id === choices.model)?.label
 }
 
-// What a pick carries; other live rows (permission, mode) keep their own controls.
-const PICKED_IDS = new Set(['model', 'effort', 'fastMode', 'serviceTier'])
-
-const descriptorValue = (row: SessionOptionDescriptor): string | undefined =>
-  row.kind.type === 'boolean'
-    ? String(row.kind.currentValue)
-    : (row.fallbackModel ?? row.kind.currentValue)
-
 /** The dropdown's value: the pick of another agent, else the running session's own setup. */
 export function harnessSwitcherValue(
   picked: StructuredAgentSessionTargetSelection | undefined,
@@ -86,29 +77,34 @@ export function harnessSwitcherValue(
   return { agent, surface: 'chat', choices: { ...(model ? { model } : {}), options } }
 }
 
-/** A pick of the running agent applied live, model first so its levels apply to it. Levels its
- *  session has no row for are dropped, as main's live picker drops them. */
-export function liveHarnessPick(
-  picked: Record<string, string> | undefined,
-  live: readonly SessionOptionDescriptor[]
-): [SessionOptionDescriptor, SessionOptionValue][] {
-  return Object.entries(picked ?? {})
-    .filter(([id]) => PICKED_IDS.has(id))
-    .sort(([a], [b]) => Number(b === 'model') - Number(a === 'model'))
-    .flatMap(([id, value]) => {
-      const row = live.find((candidate) => candidate.id === id)
-      if (!row?.settable || row.action || descriptorValue(row) === value) {
-        return []
-      }
-      return [[row, row.kind.type === 'boolean' ? value === 'true' : value]]
-    })
-}
-
 function mergeLiveActiveCatalog(
   entry: AgentPickerEntry,
   liveModel?: SessionOptionDescriptor,
-  liveOptions?: readonly SessionOptionDescriptor[]
+  liveOptions?: readonly SessionOptionDescriptor[],
+  scope?: { profileScoped?: boolean; sessionModels?: readonly AgentSessionModelOption[] }
 ): AgentPickerEntry {
+  if (scope?.profileScoped) {
+    if (scope.sessionModels && scope.sessionModels.length > 0) {
+      return {
+        ...entry,
+        catalog: {
+          origin: 'live-session',
+          fetchedAt: 0,
+          models: [...scope.sessionModels]
+        },
+        catalogRead: 'settled'
+      }
+    }
+    if (liveModel?.kind.type !== 'select' || liveModel.kind.choices.length === 0) {
+      return {
+        ...entry,
+        catalog: { origin: 'unknown' },
+        catalogRead: 'settled'
+      }
+    }
+    // Fall through below to synthesize strictly from this session's liveModel choices, never the global catalog.
+    entry = { ...entry, catalog: { origin: 'unknown' }, catalogRead: 'settled' }
+  }
   if (liveModel?.kind.type !== 'select' || liveModel.kind.choices.length === 0) {
     return entry
   }
@@ -187,7 +183,8 @@ export function buildHarnessSwitcherChatEntries(
   selectedAgent: string,
   liveEffort?: string,
   liveModel?: SessionOptionDescriptor,
-  liveOptions?: readonly SessionOptionDescriptor[]
+  liveOptions?: readonly SessionOptionDescriptor[],
+  scope?: { profileScoped?: boolean; sessionModels?: readonly AgentSessionModelOption[] }
 ): AgentPickerEntry[] {
   const filtered = entries.filter(
     (entry) =>
@@ -221,7 +218,8 @@ export function buildHarnessSwitcherChatEntries(
       // The running agent is in a chat, whatever the host's roster says of its chat.
       entry.surfaces.includes('chat') ? entry : { ...entry, surfaces: ['chat', ...entry.surfaces] },
       liveModel,
-      liveOptions
+      liveOptions,
+      scope
     )
     return liveEffort
       ? {

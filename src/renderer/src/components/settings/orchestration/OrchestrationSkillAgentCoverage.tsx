@@ -1,3 +1,4 @@
+import { useNamedCodexProfiles } from '@/components/agent/use-named-codex-profiles'
 import type {
   BundledSkillObserved,
   BundledSkillPlan
@@ -20,7 +21,10 @@ import { cn } from '@/lib/class-names'
 import { translate } from '@/i18n/i18n'
 import { useTranslate, type Translate } from '@/i18n/use-translate'
 
-type AgentCoverageStatus = OrchestrationSkillAgentStatus & { needsAttention?: boolean }
+type AgentCoverageStatus = OrchestrationSkillAgentStatus & {
+  needsAttention?: boolean
+  profileId?: string
+}
 
 function skillReadFailed(observed: BundledSkillObserved | undefined): boolean {
   return (
@@ -38,10 +42,11 @@ function getAgentCoverageSummary(
     installedCount: number
     fullCoverage: boolean
     noCoverage: boolean
+    profileMode?: boolean
   },
   t: Translate = translate
 ): string {
-  const { loading, totalCount, installedCount, fullCoverage, noCoverage } = props
+  const { loading, totalCount, installedCount, fullCoverage, noCoverage, profileMode } = props
 
   if (loading) {
     return t(
@@ -50,10 +55,15 @@ function getAgentCoverageSummary(
     )
   }
   if (totalCount === 0) {
-    return t(
-      'auto.components.settings.OrchestrationSkillAgentCoverage.noAgents',
-      'No agent CLIs detected on PATH. Install agents in Settings → Agents, then re-check.'
-    )
+    return profileMode
+      ? t(
+          'profiles.noEnabledInstances',
+          'No enabled instances. Configure them in Settings → Agents.'
+        )
+      : t(
+          'auto.components.settings.OrchestrationSkillAgentCoverage.noAgents',
+          'No agent CLIs detected on PATH. Install agents in Settings → Agents, then re-check.'
+        )
   }
   if (fullCoverage) {
     return t(
@@ -109,6 +119,7 @@ function AgentCoverageChip({ status }: { status: AgentCoverageStatus }): React.J
 }
 
 export function OrchestrationSkillAgentCoverage(props: {
+  localProfiles?: boolean
   plan?: BundledSkillPlan
   skills: readonly DiscoveredSkill[]
   sources: readonly SkillDiscoverySource[]
@@ -121,14 +132,28 @@ export function OrchestrationSkillAgentCoverage(props: {
   const { detectedIds, isLoading: agentsLoading } = useDetectedAgents(
     props.plan ? undefined : { kind: 'local' }
   )
-  const loading = !props.plan && (skillsLoading || agentsLoading || detectedIds === null)
+  const catalog = useNamedCodexProfiles(Boolean(props.localProfiles && props.plan))
+  const profiles = catalog.profiles?.filter((p) => p.enabled) ?? []
+  const loading =
+    catalog.loading || (!props.plan && (skillsLoading || agentsLoading || detectedIds === null))
   const ops = props.plan?.skills.find((skill) => skill.name === ORCHESTRATION_SKILL_NAME)?.ops ?? []
   const plannedAgents = sortOrchestrationAgents([...new Set(ops.flatMap((op) => op.agents))])
+  const targets: {
+    agent: OrchestrationSkillAgentStatus['agent']
+    label: string
+    profileId?: string
+  }[] = catalog.active
+    ? profiles.map((p) => ({ agent: p.baseAgent, label: p.name, profileId: p.binding.profileId }))
+    : plannedAgents.map((agent) => ({ agent, label: getAgentLabel(agent) }))
   const shared = ops.find((op) => op.role === 'shared')?.observed
   const readableShared = shared?.kind === 'folder' && shared.skillDigest !== null
   const agentStatuses: AgentCoverageStatus[] = props.plan
-    ? plannedAgents.map((agent) => {
-        const agentOps = ops.filter((op) => op.agents.some((provider) => provider === agent))
+    ? targets.map(({ agent, label, profileId }) => {
+        const agentOps = ops.filter((op) =>
+          profileId
+            ? op.profileIds?.includes(profileId)
+            : op.agents.some((provider) => provider === agent)
+        )
         const installed = agentOps.some(
           (op) =>
             op.kind === 'keep' ||
@@ -137,7 +162,8 @@ export function OrchestrationSkillAgentCoverage(props: {
         )
         return {
           agent,
-          label: getAgentLabel(agent),
+          label,
+          profileId,
           installed,
           needsAttention:
             !installed &&
@@ -155,14 +181,15 @@ export function OrchestrationSkillAgentCoverage(props: {
   const totalCount = agentStatuses.length
   const fullCoverage = !loading && totalCount > 0 && installedCount === totalCount
   const noCoverage = !loading && totalCount > 0 && installedCount === 0
-  const showAgentChips = !loading && totalCount > 0 && !fullCoverage
+  const showAgentChips = !loading && totalCount > 0 && (!fullCoverage || catalog.active)
   const summary = getAgentCoverageSummary(
     {
       loading,
       totalCount,
       installedCount,
       fullCoverage,
-      noCoverage
+      noCoverage,
+      profileMode: catalog.active
     },
     t
   )
@@ -187,7 +214,7 @@ export function OrchestrationSkillAgentCoverage(props: {
       {showAgentChips ? (
         <div className="flex flex-wrap gap-1.5">
           {agentStatuses.map((status) => (
-            <AgentCoverageChip key={status.agent} status={status} />
+            <AgentCoverageChip key={status.profileId ?? status.agent} status={status} />
           ))}
         </div>
       ) : null}

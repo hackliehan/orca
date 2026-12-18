@@ -136,7 +136,8 @@ async function planTarget(
     root,
     folderClass === 'absent'
   )
-  const base = { path, role: root.role, agents: root.agents, observed }
+  const { role, agents, profileIds } = root
+  const base = { path, role, agents, observed, ...(profileIds ? { profileIds } : {}) }
   const leave = (reason: NonNullable<BundledSkillOp['reason']>, replaceable: boolean) =>
     ({ ...base, kind: 'leave', reason, replaceable, cleanup }) satisfies BundledSkillOp
   const files = (kind: 'write' | 'update' | 'copy' | 'replace'): BundledSkillOp => ({
@@ -301,9 +302,8 @@ async function planSkill(
 }
 
 /** Interrupted siblings count as presence even when the target is absent. */
-function isPresent(op: BundledSkillOp): boolean {
-  return op.observed.kind !== 'absent' || op.restoreFrom !== undefined || op.cleanup.length > 0
-}
+const isPresent = (op: BundledSkillOp) =>
+  op.observed.kind !== 'absent' || op.restoreFrom !== undefined || op.cleanup.length > 0
 
 /** Preview and execute share planning; execution requires the same digest before applying it. */
 export async function buildBundledSkillPlan(

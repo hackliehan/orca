@@ -29,6 +29,7 @@ type AgentLaunchExecutionBase = {
 }
 
 export type AgentLaunchSurfaceExecution = AgentLaunchExecutionBase & {
+  namedAgentWrapper?: boolean
   intent: AgentLaunchIntent
   surfaces: AgentLaunchSurfaceFactory
   workspaces?: AgentLaunchWorkspaceFactory

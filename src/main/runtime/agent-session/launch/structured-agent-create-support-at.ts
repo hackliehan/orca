@@ -12,6 +12,7 @@ export async function structuredAgentCreateSupportAt(
   input: Parameters<typeof resolveHostStructuredAgentCreateSupport>[0] & {
     location: AgentSessionExecutionLocation
     agent: StructuredAgentId
+    namedAgentWrapper?: boolean
     requireChatToolIdentity?: boolean
     /** The account a new chat would launch on, read without side effects. */
     accountHome: () => Promise<AgentSessionAccountHome>
@@ -25,6 +26,28 @@ export async function structuredAgentCreateSupportAt(
 > {
   const { resolveHostStructuredAgentCreateSupport: resolveSupport } =
     await import('./structured-agent-launch-support')
+  // A registered wrapper proves its own runtime at handshake and version check on acquisition.
+  if (input.namedAgentWrapper) {
+    const { isNativeLocalLocation } =
+      await import('../../../../shared/execution-host/execution-host')
+    if (
+      !structuredAgentRuntimeMetadata(input.agent) ||
+      process.platform !== 'darwin' ||
+      !isNativeLocalLocation(input.location) ||
+      input.requireChatToolIdentity ||
+      input.resumesConversation
+    ) {
+      return { supported: false, reason: 'agent' }
+    }
+    const { resolveStructuredAgentSessionCreateSupport } =
+      await import('../../../native-chat/agent-launch/structured-agent-session-create-support')
+    return resolveStructuredAgentSessionCreateSupport({
+      location: input.location,
+      adapterSupportsCreate:
+        structuredAgentRuntimeMetadata(input.agent)?.supportsLocation(input.location) ?? false,
+      unavailableOnPlatform: false
+    })
+  }
   const { installedVersion, ...support } = await resolveSupport(input)
   if (support.supported && input.requireInstalledChatProgram) {
     const { structuredAgentChatProgramNeedsInstall } =
@@ -46,5 +69,8 @@ export async function structuredAgentCreateSupportAt(
 /** What a caller says about its launch, beside where and which agent. */
 export type StructuredAgentCreateSupportOptions = Pick<
   Parameters<typeof structuredAgentCreateSupportAt>[0],
-  'requireInstalledChatProgram' | 'requireChatToolIdentity' | 'resumesConversation'
+  | 'namedAgentWrapper'
+  | 'requireInstalledChatProgram'
+  | 'requireChatToolIdentity'
+  | 'resumesConversation'
 >

@@ -19,6 +19,7 @@ export function resolveResumeLaunchRecipe(
     return { agentArgs: bypass ? CLAUDE_BYPASS_ARGS : '', agentEnv: {} }
   }
   return {
+    ...(launchConfig.profileBinding ? { profileBinding: launchConfig.profileBinding } : {}),
     agentArgs: launchConfig.agentArgs,
     agentEnv: launchConfig.agentEnv,
     ...(launchConfig.agentCommand ? { agentCommand: launchConfig.agentCommand } : {}),

@@ -1,4 +1,5 @@
 import type { AgentType } from '../../agent-status/contracts/agent-status-types'
+import type { AgentSessionModelOption } from '../../agent-session/options/model-catalog/agent-session-model-option'
 import type {
   AgentCliChannelLag,
   AgentCliManualUpdate,
@@ -153,6 +154,10 @@ export type SessionOptionsSurface = {
   checkCliUpdate?: () => void
   /** Absent for Orca's own CLI copy and a Command override, and while no listed model needs an update. */
   cliUpdate?: SessionOptionsCliUpdate
+  /** True when this session belongs to a named local agent instance rather than the host default CLI. */
+  profileScoped?: boolean
+  /** The session's own discovered model inventory, isolated from the host's default CLI catalog. */
+  sessionModels?: readonly AgentSessionModelOption[]
   /** Live local admission for a structured action, before consuming its composer trigger. */
   admits?: (id: string, value: SessionOptionValue) => boolean
   getSnapshot(): SessionOptionDescriptor[]

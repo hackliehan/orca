@@ -1,4 +1,5 @@
 import { toast } from 'sonner'
+import { activateCreatedFolderWorkspace } from './folder-workspace-post-create-activation'
 import {
   buildFolderWorkspaceStartupPayload,
   buildFolderWorkspaceHostStartupPayload
@@ -8,11 +9,8 @@ import { projectGroupHookTrustKey } from '../../../../../../shared/workspace-set
 import { folderWorkspaceToWorktree } from '../../../../../../shared/folder-workspaces/folder-workspace-worktree'
 import { ensureAgentLaunchPreferences } from '@/runtime/agent-launch-settings/use-host-agent-launch-preferences'
 import { resolveAgentStartupPlanInputs } from '../../../../../../shared/agent-launch/startup/agent-startup-plan-inputs'
-import { ensureAgentStartupInTerminal } from '@/lib/workspace/creation/new-workspace'
-import { seedNativeChatLaunchDraftForAgentTab } from '@/lib/agent-session/launch/prompt/agent-launch-prompt-delivery'
 import { createNonSecureContextUuid as createBrowserUuid } from '../../../../../../shared/identifiers/non-secure-context-uuid'
 import { buildAgentStartupPlan } from '../../../../../../shared/agent-launch/startup/tui-agent-startup'
-import { activateAndRevealFolderWorkspace } from '@/lib/workspace/activation/worktree-activation'
 import { claimCreatedWorkspaceInCurrentWindow } from '@/lib/workspace/ownership/claim-created-in-window'
 import { isWorkspaceWindow } from '@/lib/workspace/ownership/window-ownership-client'
 import { folderWorkspaceKey } from '../../../../../../shared/workspace/identity/workspace-scope'
@@ -24,8 +22,6 @@ import {
   planAgentSessionLaunch,
   adoptAgentSessionLaunchVerdict
 } from '@/lib/agent-session/launch/routing/agent-session-launch-plan'
-
-import { beginStructuredAgentSessionProvisionalLaunch } from '@/lib/agent-session/structured-agent-session-provisional-tab'
 import { getRepoExecutionHostId } from '../../../../../../shared/execution-host/execution-host'
 import { useAppStore } from '@/store/index'
 import { readRuntimeStatuses } from '@/store/slices/runtime-status/views/runtime-status-owner'
@@ -41,6 +37,7 @@ import { getAgentLabel } from '@/lib/agent-catalog/agent-catalog'
 import type { SubmitFolderWorkspaceCreateParams } from './folder-workspace-composer-submit-input'
 
 export async function submitFolderWorkspaceCreate({
+  onInstanceReady,
   projectGroup,
   setupSupported = false,
   setupApproval,
@@ -137,7 +134,9 @@ export async function submitFolderWorkspaceCreate({
         : null
   // Argv prefill embeds the draft in launchCommand, so draftPrompt alone cannot detect it.
   const launchDraftPrompt =
-    quickAgent && linkedWorkItem ? resolveFolderWorkspaceLaunchDraft(linkedWorkItem, note) : null
+    (quickAgent || onInstanceReady) && linkedWorkItem
+      ? resolveFolderWorkspaceLaunchDraft(linkedWorkItem, note)
+      : null
   const launchRequest = quickAgent
     ? {
         requestId: createBrowserUuid(),
@@ -183,7 +182,7 @@ export async function submitFolderWorkspaceCreate({
     autoRenameBranchFromWork === true &&
     !name.trim() &&
     !linkedWorkItem &&
-    Boolean(quickAgent) &&
+    Boolean(quickAgent || onInstanceReady) &&
     note.trim().length > 0
 
   if (startupPlan && !startupPlan.launchToken) {
@@ -248,65 +247,20 @@ export async function submitFolderWorkspaceCreate({
     toast.warning(result.warning)
   }
   onOpenChange(false)
-  try {
-    const activationHolder: {
-      value: ReturnType<typeof activateAndRevealFolderWorkspace>
-    } = { value: false }
-    const revealWorkspace = (): boolean => {
-      activationHolder.value = activateAndRevealFolderWorkspace(workspace.id, {
-        agent: launchFailed ? null : quickAgent,
-        ...(!launchFailed && !structuredLaunch && !hostStartsTerminal && startup
-          ? { startup }
-          : {}),
-        ...(result.setup ? { setup: result.setup } : {}),
-        backendStartupTerminalSpawned: result.startupTerminal?.spawned === true,
-        ...(!launchFailed && structuredLaunch ? { providesInitialSurface: true } : {}),
-        runtimeEnvironmentId
-      })
-      return activationHolder.value !== false
-    }
-    if (!launchFailed && plan?.route === 'structured-native-chat') {
-      beginStructuredAgentSessionProvisionalLaunch({
-        plan,
-        hooks: {},
-        declinedTerminal: { agentArgs },
-        target: { worktreeId: folderWorkspaceKey(workspace.id) },
-        beforeOpen: revealWorkspace
-      })
-    } else {
-      revealWorkspace()
-    }
-    const activation = activationHolder.value
-    const draftTabId = hostStartsTerminal
-      ? result.startupTerminal?.tabId
-      : activation !== false
-        ? activation.primaryTabId
-        : undefined
-    if (!launchFailed && !structuredLaunch && quickAgent && launchDraftPrompt && draftTabId) {
-      // TUI prefill needs a separate chat-composer copy to remain visible after switching views.
-      seedNativeChatLaunchDraftForAgentTab({
-        tabId: draftTabId,
-        agent: quickAgent,
-        text: launchDraftPrompt
-      })
-    }
-    if (
-      !launchFailed &&
-      !runtimeEnvironmentId &&
-      !structuredLaunch &&
-      startupPlan &&
-      (startupPlan.followupPrompt || startupPlan.draftPrompt) &&
-      activation !== false
-    ) {
-      void ensureAgentStartupInTerminal({
-        worktreeId: folderWorkspaceKey(workspace.id),
-        primaryTabId: activation.primaryTabId,
-        startup: startupPlan
-      })
-    }
-  } catch (error) {
-    // Creation succeeded; a transient activation failure must not keep its completed modal open.
-    console.error('Failed to activate folder workspace after create:', error)
-  }
+  activateCreatedFolderWorkspace({
+    workspaceId: workspace.id,
+    result,
+    launchFailed,
+    quickAgent,
+    structuredLaunch,
+    hostStartsTerminal,
+    startup,
+    startupPlan,
+    plan,
+    agentArgs,
+    launchDraftPrompt,
+    runtimeEnvironmentId,
+    onInstanceReady
+  })
   return true
 }

@@ -15,6 +15,34 @@ import {
 import type { AcpKeptLaunch, AcpLaunchSpec } from './acp-launch-contract'
 import type { AcpStructuredLaunchPartDeps } from './acp-structured-launch-resolution'
 
+export async function instanceInvocation(
+  agentSpec: AcpLaunchSpec,
+  basis: Pick<StructuredAgentLaunchBasis, 'instance' | 'environment'> & {
+    record: Pick<StructuredAgentLaunchBasis['record'], 'accountHome'>
+  }
+): Promise<AcpLaunchInvocation> {
+  if (!basis.instance) {
+    throw new Error('agent_profile_unavailable')
+  }
+  const host = agentSpec.hostBackend?.spec ?? agentSpec
+  // Wrapper logins must never run the desktop's account restore or write-back hooks.
+  const spec = {
+    ...host,
+    account: { ...host.account, prepare: undefined },
+    onAuthObserved: undefined,
+    captureAuthSnapshot: undefined
+  }
+  const env = spec.account.environment(basis.record.accountHome, await basis.environment())
+  const scrubbed = spec.scrubEnvironment?.(env, process.env) ?? []
+  return {
+    spec,
+    command: basis.instance.command,
+    prefixArgs: [],
+    env: { ...env, ...spec.env },
+    envToDelete: [...scrubbed, ...basis.instance.envToDelete.filter((key) => !(key in env))]
+  }
+}
+
 export type AcpLaunchSettings = StructuredAgentCommandSettings &
   Partial<Pick<GlobalSettings, 'antigravityChatAuth'>>
 

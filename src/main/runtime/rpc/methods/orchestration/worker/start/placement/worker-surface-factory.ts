@@ -1,3 +1,4 @@
+import type { AgentProfileBinding } from '../../../../../../../../shared/agent-launch/contracts/named-agent-profile'
 import type { RuntimeTerminalCreate } from '../../../../../../../../shared/terminal/runtime/runtime-terminal-create-contract'
 import type { AgentLaunchPreferences } from '../../../../../../../../shared/agent-session/lifecycle/operations/agent-session-host-authority'
 import type { TuiAgent } from '../../../../../../../../shared/agent-launch/catalog/tui-agent'
@@ -22,6 +23,7 @@ type WorkerSurfaceFactoryArgs = {
   dispatchId: string
   taskId: string
   parentPermission?: CoordinatorChatPermission
+  profileBinding?: AgentProfileBinding
   launch: { preferences?: AgentLaunchPreferences }
   effects: WorkerEffect[]
 }
@@ -51,6 +53,7 @@ export function workerSurfaceFactory(
         runtime: args.runtime,
         worktreeId,
         agent,
+        profileBinding: args.profileBinding,
         dispatchId: args.dispatchId,
         parentPermission: args.parentPermission,
         ...(args.launch.preferences ? { launchPreferences: args.launch.preferences } : {}),
@@ -71,6 +74,7 @@ export function workerSurfaceFactory(
         runtime: args.runtime,
         worktreeId,
         agent,
+        profileBinding: args.profileBinding,
         ...(args.launch.preferences ? { launchPreferences: args.launch.preferences } : {}),
         ...(startupPrompt ? { startupPrompt } : {}),
         ...(onStartupPromptCarry ? { onStartupPromptCarry } : {}),

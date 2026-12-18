@@ -1,3 +1,6 @@
+import { isLocalMacDesktop } from '@/components/agent/use-named-codex-profiles'
+import { useAgentDetectionTargetForWorktree } from '@/lib/agent-session/launch/inventory/useAgentDetectionTarget'
+import { NamedCodexMenu } from '@/components/agent/launch-menu/NamedCodexMenu'
 import React from 'react'
 import { DropdownMenuSeparator } from '@/components/ui/dropdown-menu'
 import { ProjectedAgentMenuItems } from '../../agent/launch-menu/AgentMenuItems'
@@ -160,12 +163,22 @@ const TabBarNewTabMenuBody = React.memo(function TabBarNewTabMenuBody({
 
   const botOffers = bot ? botHomeOffers(bot, agentMenu, sharedBot) : null
   const workspaceTabs = botOffers?.workspaceTabs ?? 'all'
+  const target = useAgentDetectionTargetForWorktree(worktreeId)
+  const instances =
+    isLocalMacDesktop() &&
+    target?.kind === 'local' &&
+    showAgentLaunchItems &&
+    !bot &&
+    !sharedBot &&
+    !botGroup &&
+    workspaceTabs === 'all'
 
   return (
     <>
       {!terminalOnly && onOpenEntry ? (
         <>
           <TabBarAgentPickerEntry
+            showInstances={instances}
             inventory={agentPickerInventory}
             terminalPending={agentMenu.state === 'settled' && agentMenu.terminalPending}
             worktreeId={worktreeId}
@@ -212,6 +225,9 @@ const TabBarNewTabMenuBody = React.memo(function TabBarNewTabMenuBody({
           {showStaticCreateMenuItems ? <DropdownMenuSeparator /> : null}
         </>
       ) : null}
+      {instances && (terminalOnly || !onOpenEntry) && (
+        <NamedCodexMenu worktreeId={worktreeId} groupId={resolvedGroupId} showSetupSubmenu />
+      )}
       {showStaticCreateMenuItems ? (
         <TabBarStaticCreateMenu
           props={staticCreateMenuActions}
@@ -232,7 +248,7 @@ const TabBarNewTabMenuBody = React.memo(function TabBarNewTabMenuBody({
       {showStaticCreateMenuItems && showAgentLaunchItems && !botGroup && workspaceTabs === 'all' ? (
         <>
           <DropdownMenuSeparator />
-          {bot ? (
+          {bot || instances ? (
             <OpenAgentSettingsMenuItem variant="create" />
           ) : (
             <ProjectedAgentMenuItems

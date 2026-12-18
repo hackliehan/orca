@@ -100,5 +100,12 @@ export function launchFailureWithoutEffectsCode(
   if (terminalSpawn.failedBeforeDispatch(error) && targetKind === 'existing') {
     return agentLaunchFailureCode(error)
   }
+  if (
+    targetKind === 'existing' &&
+    error instanceof Error &&
+    /\bagent_profile_[a-z_]+\b/.test(error.message)
+  ) {
+    return agentLaunchFailureCode(error)
+  }
   return null
 }

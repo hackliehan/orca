@@ -32,6 +32,7 @@ import { UiSetWorkspaceNotificationMuted } from '../../../../../shared/rpc-contr
 // Keep schema/PersistedUIState parity assertions in the typecheck graph so drift fails before reaching paired clients.
 
 import { TerminalQuickCommandsUpdate } from '../../../../../shared/rpc-contract/terminal/terminal-quick-command-params'
+import { AGENT_PROFILE_SETTINGS_METHODS } from './agent-profile-settings'
 import { AgentLaunchSettingsMutation } from '../../../../../shared/rpc-contract/agent-launch/agent-launch-settings-params'
 import {
   assertTerminalQuickCommandMutationReadableForClient,
@@ -50,6 +51,7 @@ function uiForCaller(
 }
 
 export const CLIENT_UI_METHODS = [
+  ...AGENT_PROFILE_SETTINGS_METHODS,
   defineMethod({
     name: 'ui.getJiraQuickFilters',
     permission: 'workspace',

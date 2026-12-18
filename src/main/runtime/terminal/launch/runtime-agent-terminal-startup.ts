@@ -1,5 +1,5 @@
-import type { RuntimeAccountController } from '../../agent-session/environment/runtime-account-controller'
-import { applyRemoteViewerLaunchEnv } from './remote-viewer-launch-env'
+import { instanceTerminalSettings } from '../../../agent-launch/instance-terminal-settings'
+import { CODEX_WRAPPER_ENV_TO_DELETE } from '../../../agent-launch/named-codex-terminal'
 import type { SessionOptionValue } from '../../../../shared/native-chat/input/native-chat-session-options'
 import type { TuiAgent } from '../../../../shared/agent-launch/catalog/tui-agent'
 import type { AgentLaunchPreferences } from '../../../../shared/agent-session/lifecycle/operations/agent-session-host-authority'
@@ -58,6 +58,16 @@ export async function resolveAgentTerminalCreateOptions(
   host: AgentTerminalPlanHost,
   sessionOptions?: Readonly<Record<string, SessionOptionValue>>
 ): Promise<TerminalCreateOptions> {
+  if (
+    opts.profileBinding &&
+    (workspace.connectionId ||
+      !opts.startupAgent ||
+      opts.accountEnv ||
+      opts.agentArgs !== undefined ||
+      opts.extraAgentArgs !== undefined)
+  ) {
+    throw new Error('agent_profile_invalid_terminal')
+  }
   const store = host.store ?? undefined
   // Preserve raw commands such as codex exec; Settings defaults apply only to unmanaged repo-backed bare agents.
   const callerSuppliedLaunch =
@@ -110,7 +120,9 @@ export async function resolveAgentTerminalCreateOptions(
     if (!store) {
       throw new Error('runtime_unavailable')
     }
-    assertTuiAgentLaunchEnabled(opts.startupAgent, store.getSettings().disabledTuiAgents)
+    if (!opts.profileBinding) {
+      assertTuiAgentLaunchEnabled(opts.startupAgent, store.getSettings().disabledTuiAgents)
+    }
   }
   if (!launchAgent || !store) {
     return opts
@@ -122,6 +134,9 @@ export async function resolveAgentTerminalCreateOptions(
     opts,
     Boolean(plannedAgent)
   )
+  if (opts.profileBinding && runtime?.platform !== 'darwin') {
+    throw new Error('agent_profile_host_or_provider_unsupported')
+  }
   const launch =
     plannedAgent && runtime
       ? await buildRuntimeAgentTerminalStartupOptions(
@@ -141,26 +156,6 @@ export async function resolveAgentTerminalCreateOptions(
   return runtime ? { ...qoderLaunch, launchRuntime: runtime } : qoderLaunch
 }
 
-/** Desktop-selected account env overrides the launch plan; explicit caller env/accountEnv still wins. */
-export function withHostAccountLaunchEnv(
-  requested: Pick<TerminalCreateOptions, 'env' | 'accountEnv'>,
-  launch: TerminalCreateOptions,
-  accountEnv: Readonly<Record<string, string>>
-): TerminalCreateOptions {
-  if (Object.keys(accountEnv).length === 0) {
-    return launch
-  }
-  return {
-    ...launch,
-    env: {
-      ...launch.env,
-      ...accountEnv,
-      ...requested.env,
-      ...requested.accountEnv
-    }
-  }
-}
-
 async function buildRuntimeAgentTerminalStartupOptions(
   workspace: TerminalWorkspaceLaunchScope,
   opts: TerminalCreateOptions,
@@ -177,11 +172,16 @@ async function buildRuntimeAgentTerminalStartupOptions(
   if (opts.startupPrompt && !forceLine && !agentPromptRidesLaunchCommand(agent)) {
     throw new Error(`Agent ${agent} does not take a startup prompt on its launch command.`)
   }
+  const { wrapper, settings: launchSettings } = await instanceTerminalSettings(
+    opts,
+    agent,
+    settings
+  )
   const scope = {
     inputs: resolveWslHostAgentLaunchInputs(
       resolveAgentStartupPlanInputs({
         agent,
-        settings,
+        settings: launchSettings,
         platform: runtime.platform,
         isRemote,
         ...(opts.agentArgs !== undefined ? { agentArgs: opts.agentArgs } : {}),
@@ -229,6 +229,13 @@ async function buildRuntimeAgentTerminalStartupOptions(
     }
     return opts
   }
+  if (
+    wrapper &&
+    startupPlan.launchCommand !== wrapper &&
+    !startupPlan.launchCommand.startsWith(`${wrapper} `)
+  ) {
+    throw new Error('agent_profile_command_mismatch')
+  }
   const fallbackPrompt =
     forceLine &&
     promptCarried &&
@@ -246,7 +253,18 @@ async function buildRuntimeAgentTerminalStartupOptions(
     ...opts,
     command: startupPlan.launchCommand,
     ...(env ? { env } : {}),
-    launchConfig: startupPlan.launchConfig,
+    ...(opts.profileBinding
+      ? {
+          envToDelete: [...CODEX_WRAPPER_ENV_TO_DELETE],
+          // Legacy readers that drop the binding must never replay the script or the default Codex.
+          launchConfig: {
+            profileBinding: opts.profileBinding,
+            agentCommand: '/usr/bin/false',
+            agentArgs: '',
+            agentEnv: {}
+          }
+        }
+      : { launchConfig: startupPlan.launchConfig }),
     launchAgent: agent,
     ...(startupPlan.sessionOptions ? { appliedSessionOptions: startupPlan.sessionOptions } : {}),
     ...(fallbackPrompt && !opts.onStartupPromptCarry
@@ -296,22 +314,4 @@ function resolveQoderLaunchCommand(
     context: wsl ? { wslDistro: wsl.distro } : {},
     shell: agentLaunchQuotingShell(fact)
   })
-}
-
-export async function prepareHostAgentTerminalLaunch(
-  workspace: TerminalWorkspaceLaunchScope,
-  opts: TerminalCreateOptions,
-  resolvedLaunch: TerminalCreateOptions,
-  accounts: Pick<RuntimeAccountController, 'prepareHostAgentLaunch' | 'hostLaunchEnvFor'>
-): Promise<TerminalCreateOptions> {
-  // An SSH workspace's shell runs on that machine, where this distro's account paths mean nothing.
-  if (workspace.connectionId) {
-    return applyRemoteViewerLaunchEnv(resolvedLaunch, opts.terminalImageViewerSupported)
-  }
-  if (resolvedLaunch.launchAgent) {
-    await accounts.prepareHostAgentLaunch(resolvedLaunch.launchAgent)
-  }
-  const hostLaunchEnv = accounts.hostLaunchEnvFor(resolvedLaunch.launchAgent)
-  const launch = withHostAccountLaunchEnv(opts, resolvedLaunch, hostLaunchEnv)
-  return applyRemoteViewerLaunchEnv(launch, opts.terminalImageViewerSupported)
 }

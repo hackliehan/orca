@@ -1,3 +1,4 @@
+import type { AgentProfileBinding } from '../../../../../../shared/agent-launch/contracts/named-agent-profile'
 import { stampWorkerChatActsFor } from '../../../../../bots/team-share/bot-share-chats'
 import {
   closeStructuredAgentSessionChild,
@@ -136,6 +137,7 @@ export async function createStructuredWorkerSession(args: {
   runtime: OrcaRuntimeService
   worktreeId: string
   agent: TuiAgent
+  profileBinding?: AgentProfileBinding
   dispatchId: string
   /** The dispatch's model, effort and inherited chat permission seeds. */
   options?: Readonly<Record<string, string>>
@@ -148,6 +150,7 @@ export async function createStructuredWorkerSession(args: {
   /** The provider options the session launches with: the dispatch's model seed and explicit overrides replacing any other model's saved selection, or the host's new-chat seed when no model is named. */
   options?: Readonly<Record<string, string>>
 }> {
+  const { runtime } = args
   const sessionId = randomUUID()
   // Register before attach builds child env or missing ORCA_TERMINAL_HANDLE can misroute orchestration to the coordinator.
   // Assert the provisional local scope against the created record; discard non-local sessions.
@@ -164,11 +167,8 @@ export async function createStructuredWorkerSession(args: {
   try {
     await stampWorkerChat(args.runtime, args.worktreeId, sessionId, args.dispatchId)
     created = await createStructuredAgentSessionForWorktree({
-      runtime: args.runtime,
-      ensureHost: async () => {
-        await args.runtime.ensureStructuredAgentSessionHost()
-        return requireInstalledHost()
-      },
+      runtime,
+      ensureHost: () => runtime.ensureStructuredAgentSessionHost().then(requireInstalledHost),
       caller: { callerKey: structuredPointerCallerKey(args.dispatchId) },
       envelope: {
         sessionId,
@@ -179,6 +179,7 @@ export async function createStructuredWorkerSession(args: {
       },
       worktree: `id:${args.worktreeId}`,
       agent: args.agent,
+      ...(args.profileBinding ? { profileBinding: args.profileBinding } : {}),
       person: args.person,
       // Absent, the host seeds the user's saved selection — the same fallback a chat gets.
       ...(args.options ? { options: args.options } : {}),
@@ -228,8 +229,7 @@ export async function discardStructuredWorkerSession(
   sessionId: string,
   runtime: NonNullable<StructuredAgentSessionCloseOptions['runtime']>
 ): Promise<void> {
-  const host = getStructuredAgentSessionHost()
-  if (!host) {
+  if (!getStructuredAgentSessionHost()) {
     return
   }
   const outcome = await closeStructuredAgentSessionChild(sessionId, { runtime })
@@ -243,9 +243,8 @@ export async function discardStructuredWorkerSession(
 }
 
 /** A submission reason as a clause: host sentences end in a period, legacy markers do not. */
-function reasonClause(reason: string | null | undefined): string {
-  return (reason ?? 'no reason given').replace(/[.\s]+$/, '')
-}
+const reasonClause = (reason: string | null | undefined) =>
+  (reason ?? 'no reason given').replace(/[.\s]+$/, '')
 
 /** What a preamble send reads of the host. */
 type StructuredWorkerPreambleHost = StructuredAgentTurnHost & {

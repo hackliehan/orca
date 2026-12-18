@@ -149,8 +149,19 @@ import {
   AgentShowParams,
   AgentWaitParams
 } from './agent-conversation-params'
-import { AgentLaunch, AgentLaunchReplay } from './agent-launch/agent-launch-params'
-import { AgentLaunchSettingsMutation } from './agent-launch/agent-launch-settings-params'
+import {
+  AgentLaunch,
+  AgentLaunchNamedProfile,
+  AgentLaunchReplay
+} from './agent-launch/agent-launch-params'
+import {
+  AgentLaunchSettingsMutation,
+  AgentProfileAccountsQuery,
+  AgentProfileInspectCommand,
+  AgentProfileMutation,
+  AgentProfileTab,
+  LocalAgentProfileBinding
+} from './agent-launch/agent-launch-settings-params'
 import {
   AiVaultDeleteSessionParams,
   AiVaultListSessionsParams,
@@ -1339,6 +1350,7 @@ export const RPC_PARAMS_BY_METHOD = {
   'accounts.zcodePlanCredentialsStatus': null,
   'accounts.zcodePlanSaveApiKey': UsageCredentialApiKeyParams,
   'agent.launch': AgentLaunch,
+  'agent.launchNamedProfile': AgentLaunchNamedProfile,
   'agent.launchReplay': AgentLaunchReplay,
   'agent.list': AgentListParams,
   'agent.read': AgentReadParams,
@@ -2442,12 +2454,19 @@ export const RPC_PARAMS_BY_METHOD = {
   'session.tabs.updatePaneLayout': UpdatePaneLayout,
   'settings.get': null,
   'settings.getAgentLaunch': null,
+  'settings.getAgentProfileTab': AgentProfileTab,
+  'settings.getAgentProfiles': null,
   'settings.getTerminalQuickCommands': null,
+  'settings.inspectAgentProfileCommand': AgentProfileInspectCommand,
+  'settings.listAgentProfileAccounts': AgentProfileAccountsQuery,
   'settings.mutateAgentLaunch': AgentLaunchSettingsMutation,
+  'settings.mutateAgentProfiles': AgentProfileMutation,
   'settings.mutateNativeChatSessionOptions': NativeChatSessionOptionsMutation,
+  'settings.previewAgentProfiles': null,
   'settings.update': SettingsUpdate,
   'settings.updatePRBotAuthorOverride': PRBotAuthorOverrideUpdate,
   'settings.updateTerminalQuickCommands': TerminalQuickCommandsUpdate,
+  'settings.verifyAgentProfile': LocalAgentProfileBinding,
   'sharedBots.phone.accept': SharedBotsPhoneAnswerParams,
   'sharedBots.phone.decline': SharedBotsPhoneAnswerParams,
   'sharedBots.phone.list': null,

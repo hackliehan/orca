@@ -120,7 +120,7 @@ export function claudeStructuredLaunchPart(
     const { record } = basis
     const keptAccountHome = keptClaudeAgentAccountHome(record)
     const accountHome = keptAccountHome ?? requireLegacyAgentSessionAccountHome(record.accountHome)
-    const router = getClaudeProfileRouter()
+    const router = basis.instance ? undefined : getClaudeProfileRouter()
     const active = activeProviderContext(record)
     const head = active.head?.handle ?? null
     if (
@@ -144,15 +144,18 @@ export function claudeStructuredLaunchPart(
     const cwd = await basis.launchDirectory()
     const envDeps: ClaudeEnvDeps & Pick<ClaudeStructuredLaunchPartDeps, 'resolveAuthPolicy'> = {
       ...(deps.resolveCommand ? { resolveCommand: deps.resolveCommand } : {}),
+      ...(basis.instance
+        ? { resolveCommand: () => ({ command: basis.instance!.command, prefixArgs: [] }) }
+        : {}),
       resolveEnv: () => basis.launchEnv(),
       resolveInheritedEnv: basis.baseEnvironment,
       refreshEnvironmentAfterMiss: basis.refreshAfterMissingProgram,
       resolveWorkingDirectory: () => cwd,
-      resolveAuthPolicy: deps.resolveAuthPolicy
+      resolveAuthPolicy: basis.instance ? () => ({ account: 'system' }) : deps.resolveAuthPolicy
     }
     const sources = await resolveClaudeChildEnvSources(envDeps)
     const followDesktopSelection =
-      !keptAccountHome && (await followsDesktopClaudeSelection(sources.overlay))
+      !basis.instance && !keptAccountHome && (await followsDesktopClaudeSelection(sources.overlay))
     // Overlap the version probe with remaining launch preparation.
     const probeEnv = await claudeProbeEnvAsync(sources)
     const probeLaunch = {
@@ -171,7 +174,7 @@ export function claudeStructuredLaunchPart(
       record.sessionId,
       probeLaunch
     )
-    const launchArgs = await deps.resolveLaunchArgs()
+    const launchArgs = basis.instance?.args ?? (await deps.resolveLaunchArgs())
     const flags = await launchFlags
     const { thinkingDisplayArgs, visuals, promptSuggestions, refused } = flags
     noteClaudeMcpConfigRefused(refused.mcpConfig)

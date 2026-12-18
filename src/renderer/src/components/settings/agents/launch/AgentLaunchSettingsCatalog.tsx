@@ -335,6 +335,7 @@ export function AgentLaunchSettingsCatalog({
       <AgentLaunchDefaultsGroup
         defaultAgent={
           <DefaultAgentSetting
+            local={isLocalTarget}
             value={chosen}
             agents={installedAgents}
             disabledTuiAgents={settings.disabledTuiAgents}
@@ -378,6 +379,7 @@ export function AgentLaunchSettingsCatalog({
         detectionPending={detectedIds === null}
         detectionFailed={detectionFailed}
         isRefreshing={isRefreshing}
+        isLocalTarget={isLocalTarget}
         activeServerEnvironmentId={
           detectionTarget.kind === 'runtime' ? detectionTarget.environmentId : null
         }

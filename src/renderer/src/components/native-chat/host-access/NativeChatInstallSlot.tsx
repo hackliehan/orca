@@ -1,3 +1,4 @@
+import { useProfileTabState } from '@/components/agent/use-named-codex-profiles'
 import { translate } from '@/i18n/i18n'
 import { structuredAgentLabel } from '@/lib/agent-session/launch/structured-agent-session-launch-label'
 import { useTranslate, type Translate } from '@/i18n/use-translate'
@@ -59,22 +60,40 @@ export function useNativeChatInstallSlot(
   const ownLogin = useStructuredAgentSessionOwnLogin(props.sessionId, props.target)
   const installAgent = harnessSwitch?.pendingSwitch?.agent ?? props.agent
   const agentLabel = structuredAgentLabel(installAgent)
-  const observation = useManagedRuntimeInstall(props.target, installAgent, props.isVisible)
-  const slot = nativeChatInstallSlotState(observation, layout)
+  // The global installer cannot determine whether a registered wrapper is usable.
+  const profile = useProfileTabState(
+    !harnessSwitch?.pendingSwitch &&
+      props.target.kind === 'local' &&
+      window.api?.platform?.get()?.platform === 'darwin',
+    props.sessionId
+  )
+  const observation = useManagedRuntimeInstall(
+    props.target,
+    installAgent,
+    props.isVisible && profile === null
+  )
+  const slot =
+    profile === undefined
+      ? RESERVED
+      : profile
+        ? NONE
+        : nativeChatInstallSlotState(observation, layout)
   // The chat's own Antigravity keeps its auth chip and recovery rows while another agent is picked.
   const antigravity =
-    (props.agent === 'antigravity' || installAgent === 'antigravity') && props.isVisible
+    !profile && (props.agent === 'antigravity' || installAgent === 'antigravity') && props.isVisible
   // Advisory, as the host's other verdicts: a login agy gets elsewhere isn't seen at once.
   const signIn = useAntigravityChatSignInStrip(
-    installAgent === 'antigravity' && props.isVisible && slot.kind === 'none' ? props.target : null,
+    antigravity && installAgent === 'antigravity' && slot.kind === 'none' ? props.target : null,
     installAgent,
     // The running session is the chat's own agent; it doesn't vouch for a picked one.
     sessionActive && installAgent === props.agent
   )
   const unavailableHint =
-    slot.kind === 'install'
-      ? managedRuntimeInstallCard(slot.state, agentLabel, slot.layout, undefined, t).title
-      : undefined
+    profile && !profile.enabled
+      ? t('profiles.invalid', 'Instance unavailable')
+      : slot.kind === 'install'
+        ? managedRuntimeInstallCard(slot.state, agentLabel, slot.layout, undefined, t).title
+        : undefined
   return {
     agent: installAgent,
     agentLabel,

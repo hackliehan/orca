@@ -296,10 +296,12 @@ export function AgentDefaultArgsInput({
 export function AgentDefaultEnvInput({
   defaultEnv,
   envOverride,
+  onValidityChange,
   onSaveEnv
 }: {
   defaultEnv: Record<string, string>
   envOverride: Record<string, string>
+  onValidityChange?: (valid: boolean) => void
   onSaveEnv: (value: Record<string, string>) => void | Promise<void>
 }): React.JSX.Element {
   const t = useTranslate()
@@ -321,7 +323,6 @@ export function AgentDefaultEnvInput({
     const parsedDraft = parseAgentDefaultEnvDraft(envDraft)
     setEnvDraftError(parsedDraft.invalidReason)
     if (!parsedDraft.invalidReason) {
-      setDraft(envDraft)
       write(
         stringifyAgentDefaultEnvDraft(parsedDraft.env),
         () => onSaveEnv(parsedDraft.env),
@@ -342,9 +343,8 @@ export function AgentDefaultEnvInput({
           readOnly={pending}
           onChange={(event) => {
             setDraft(event.target.value)
-            if (envDraftError) {
-              setEnvDraftError(null)
-            }
+            onValidityChange?.(!parseAgentDefaultEnvDraft(event.target.value).invalidReason)
+            setEnvDraftError(null)
           }}
           onBlur={commitEnv}
           onKeyDown={(event) => {
@@ -354,6 +354,7 @@ export function AgentDefaultEnvInput({
             }
             if (event.key === 'Escape') {
               setDraft(null)
+              onValidityChange?.(true)
               setEnvDraftError(null)
             }
           }}
@@ -379,6 +380,7 @@ export function AgentDefaultEnvInput({
                 () => onSaveEnv(defaultEnv),
                 () => {
                   setDraft((current) => (current === envDraft ? null : current))
+                  onValidityChange?.(true)
                   setEnvDraftError(null)
                 }
               )

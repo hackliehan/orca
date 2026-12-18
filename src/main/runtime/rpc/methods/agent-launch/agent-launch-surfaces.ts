@@ -1,3 +1,4 @@
+import { withProfileTerminalStart } from '../../../../agent-launch/named-agent-profile-store'
 import { terminalImageViewerSupported } from '../../../terminal/launch/terminal-image-viewer-env'
 /** Use ordinary user-facing terminal/chat creation; worker factories add redrive, mailbox and background-tab behavior.
  * The executor selects surface and prompt delivery; this factory supplies the wire-shaped runtime calls. */
@@ -68,6 +69,9 @@ export function agentLaunchSurfaceFactory(
       firstMessage,
       signal
     }) => {
+      if (context.profileBinding && context.profileSurface !== 'chat') {
+        throw new Error('agent_profile_surface_unsupported')
+      }
       const sessionId = requested ?? createOrcaSessionId(randomUUID)
       const supported = supportedStructuredSeedOptions(
         agent,
@@ -116,12 +120,14 @@ export function agentLaunchSurfaceFactory(
           payloadFingerprint: ''
         },
         worktree: `id:${worktreeId}`,
+        ...(context.profileBinding ? { profileBinding: context.profileBinding } : {}),
         agent,
         person: callerTabPerson(context.callerScope),
         stampsActsFor: true,
         author: chatAuthorOf(context.callerScope),
         ...(seeded?.model ? { optionsMode: 'replace-model-selection' as const } : {}),
         ...(seeded ? { options: seeded } : {}),
+        ...(context.profilePlacement ? { tabPlacement: context.profilePlacement } : {}),
         ...(tabId ? { tabId } : {}),
         ...(atRest ? { atRest: true as const } : {}),
         ...(firstMessage ? { firstMessage } : {}),
@@ -169,6 +175,9 @@ export function agentLaunchSurfaceFactory(
       signal
     }) => {
       assertActive?.()
+      if (context.profileBinding && context.profileSurface !== 'terminal') {
+        throw new Error('agent_profile_surface_unsupported')
+      }
       const launchPreferences = toAgentLaunchPreferences(options, agent)
       const attributedLaunchSource = callerLaunchSource(context, launchSource)
       // Plugin CLI prompts go through the programmatic prompt hook after the agent starts.
@@ -182,47 +191,53 @@ export function agentLaunchSurfaceFactory(
         terminalSpawn.rethrow(new AgentLaunchTabClosedError())
       }
       const holder = await context.runtime.tabListHolderOf(`id:${worktreeId}`, context.callerScope)
-      const created = context.runtime.createTerminal(`id:${worktreeId}`, {
-        ...(holder ? { holder } : {}),
-        // An agent launch the caller asked for (CLI, window or paired client) is the user's act.
-        wslUserAct: true,
-        ...(signal ? { signal } : {}),
-        // Let the runtime build the configured launcher: agent ids are not commands (cursor uses cursor-agent).
-        startupAgent: agent,
-        terminalImageViewerSupported: terminalImageViewerSupported(context),
-        // The runtime reports typed-line prompt carry; paste only when the command did not carry it.
-        ...(commandPrompt
-          ? {
-              startupPrompt: commandPrompt,
-              onStartupPromptCarry: (carried: boolean) => {
-                promptRodeLaunchCommand = carried
+      const create = () =>
+        context.runtime.createTerminal(`id:${worktreeId}`, {
+          ...(holder ? { holder } : {}),
+          // An agent launch the caller asked for (CLI, window or paired client) is the user's act.
+          wslUserAct: true,
+          ...(signal ? { signal } : {}),
+          // Let the runtime build the configured launcher: agent ids are not commands (cursor uses cursor-agent).
+          startupAgent: agent,
+          ...(context.profileBinding
+            ? { profileBinding: context.profileBinding, requireFreshPane: true }
+            : {}),
+          terminalImageViewerSupported: terminalImageViewerSupported(context),
+          // The runtime reports typed-line prompt carry; paste only when the command did not carry it.
+          ...(commandPrompt
+            ? {
+                startupPrompt: commandPrompt,
+                onStartupPromptCarry: (carried: boolean) => {
+                  promptRodeLaunchCommand = carried
+                }
               }
-            }
-          : {}),
-        ...(agentArgs !== undefined ? { agentArgs } : {}),
-        ...(cwd ? { cwd } : {}),
-        // The model the user picked outranks configured args here too, as it does on a chat.
-        ...(launchPreferences ? { launchPreferences } : {}),
-        // A live reserved pane would be attached, not launched into, so the runtime refuses it.
-        ...(paneKey ? { ...paneIdentity(paneKey), requireFreshPane: true } : {}),
-        ...(attributedLaunchSource ? { launchSource: attributedLaunchSource } : {}),
-        ...(viewMode ? { viewMode } : {}),
-        ...(accountEnv ? { accountEnv: { ...accountEnv } } : {}),
-        ...(presentation && (!movesHostWindow || !hasEarlyTab || presentation === 'background')
-          ? { presentation: movesHostWindow ? presentation : ('background' as const) }
-          : {}),
-        ...(hasEarlyTab || !movesHostWindow ? { surfaceOwner: false as const } : {}),
-        ...(earlyTab
-          ? {
-              agentLaunchViewer: () =>
-                earlyTab.windowOwnsPresentation()
-                  ? ('none' as const)
-                  : agentLaunchTabViewerRule(context, presentation)
-            }
-          : {}),
-        onPtySpawnDispatched: terminalSpawn.onPtySpawnDispatched
-      })
-      const terminal = await created.catch(terminalSpawn.rethrow)
+            : {}),
+          ...(agentArgs !== undefined ? { agentArgs } : {}),
+          ...(cwd ? { cwd } : {}),
+          // The model the user picked outranks configured args here too, as it does on a chat.
+          ...(launchPreferences ? { launchPreferences } : {}),
+          // A live reserved pane would be attached, not launched into, so the runtime refuses it.
+          ...(paneKey ? { ...paneIdentity(paneKey), requireFreshPane: true } : {}),
+          ...(attributedLaunchSource ? { launchSource: attributedLaunchSource } : {}),
+          ...(viewMode ? { viewMode } : {}),
+          ...(accountEnv ? { accountEnv: { ...accountEnv } } : {}),
+          ...(presentation && (!movesHostWindow || !hasEarlyTab || presentation === 'background')
+            ? { presentation: movesHostWindow ? presentation : ('background' as const) }
+            : {}),
+          ...(hasEarlyTab || !movesHostWindow ? { surfaceOwner: false as const } : {}),
+          ...(earlyTab
+            ? {
+                agentLaunchViewer: () =>
+                  earlyTab.windowOwnsPresentation()
+                    ? ('none' as const)
+                    : agentLaunchTabViewerRule(context, presentation)
+              }
+            : {}),
+          onPtySpawnDispatched: terminalSpawn.onPtySpawnDispatched
+        })
+      const terminal = await withProfileTerminalStart(context.profileBinding, create).catch(
+        terminalSpawn.rethrow
+      )
       if (earlyTab?.closedByUser()) {
         // Close a terminal created after its tab was closed before pasting; command-line prompts may already have reached it.
         await context.runtime.closeTerminal(terminal.handle).catch(() => {})

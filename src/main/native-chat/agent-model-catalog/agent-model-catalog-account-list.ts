@@ -54,6 +54,7 @@ export function readAccountList(
   accountBase: () => string | undefined
 ): AgentSessionModelCatalogResult {
   if (
+    params.profileBinding ||
     result.origin !== 'unknown' ||
     params.records === null ||
     params.operation?.current() === false ||

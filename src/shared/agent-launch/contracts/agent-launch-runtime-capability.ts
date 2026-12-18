@@ -84,6 +84,11 @@ export const AGENT_LAUNCH_SETUP_TRUST_MISMATCH_RUNTIME_CAPABILITY =
 // structured chats at rest without submitting. Older hosts drop terminal drafts on agent.launch.
 export const AGENT_LAUNCH_DRAFT_PROMPT_RUNTIME_CAPABILITY = 'agent.launch.draft-prompt.v1' as const
 
+// Negotiated by the local profile catalog only, never advertised by remote hosts.
+export const NAMED_CODEX_CHAT_CAPABILITY = 'agent.launch.named-profile.codex-chat.v1' as const
+export const NAMED_CODEX_TERMINAL_CAPABILITY =
+  'agent.launch.named-profile.codex-terminal.v1' as const
+
 export const AGENT_LAUNCH_RUNTIME_CAPABILITIES = [
   AGENT_LAUNCH_CHAT_OPTIONS_RUNTIME_CAPABILITY,
   AGENT_LAUNCH_SETTINGS_CAPABILITY,

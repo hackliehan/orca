@@ -1,3 +1,4 @@
+import { readProfileUsage } from '../../../agent-launch/named-codex-connections'
 import { requireLegacyAgentSessionAccountHome } from '../../../../shared/agent-session/lifecycle/accounts/agent-session-account-home'
 import type { CodexAppServerRpc } from '../../app-server/codex-app-server-session'
 import { normalizeRuntimePathForComparison } from '../../../../shared/file-access/cross-platform-path'
@@ -45,6 +46,25 @@ export function readCodexSessionAccountUsage(
     const codexHome = requireLegacyAgentSessionAccountHome(record.accountHome).path
     const live = sessions.get(record.sessionId)
     const connection = live?.connection
+    if (record.codexProfile) {
+      signal.throwIfAborted()
+      if (connection && !connection.closed && live.codexHome === codexHome) {
+        return readProfileUsage(connection, record.codexProfile, signal)
+      }
+      const invocation = readInvocation()
+      if (!invocation) {
+        throw new Error('agent_profile_usage_unavailable')
+      }
+      return withCodexHomeProcessLock(resolveCodexHomeProcessLockKey(codexHome), async () => {
+        signal.throwIfAborted()
+        return runCodexProviderAppServer(
+          record,
+          invocation,
+          { timeoutMs: COLD_USAGE_TIMEOUT_MS, signal },
+          (rpc) => readUsage(rpc.request)
+        )
+      })
+    }
     if (
       connection &&
       !connection.closed &&

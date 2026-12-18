@@ -44,6 +44,10 @@ import {
   AgentModelCatalogProbeError,
   runAgentModelCatalogListing
 } from '../../native-chat/agent-model-catalog/agent-model-catalog-probe-runner'
+import {
+  bindClaudeCatalogProbe,
+  type ClaudeInstanceProbeLaunch
+} from './claude-catalog-probe-binding'
 
 export type ClaudeModelCatalogProbeDeps = ClaudeEnvDeps &
   Pick<ClaudeStructuredLaunchPartDeps, 'resolveAuthPolicy'> & {
@@ -143,11 +147,12 @@ export function createClaudeModelCatalogProbe(
     cwd?: string,
     lookup: AgentModelCatalogLookup = 'recover',
     operation?: StructuredAgentResolutionOperation,
-    launchDirectory = cwd
+    launchDirectory = cwd,
+    instanceLaunch?: ClaudeInstanceProbeLaunch
   ) => {
     assertStructuredAgentResolutionCurrent(operation)
     const configuredArgs = claudeStructuredLaunchArgs(
-      cwd ? ((await deps.resolveLaunchArgs?.()) ?? []) : []
+      instanceLaunch ? instanceLaunch.args : cwd ? ((await deps.resolveLaunchArgs?.()) ?? []) : []
     )
     assertStructuredAgentResolutionCurrent(operation)
     const userArgs = [
@@ -161,23 +166,33 @@ export function createClaudeModelCatalogProbe(
       ...(cwd ? ['--setting-sources', sources.join(',')] : []),
       ...userArgs
     ]
-    const launchDeps = {
-      ...deps,
-      operation,
-      ...(lookup !== 'recover'
-        ? { resolveInheritedEnv: deps.resolveSavedEnvironment ?? deps.resolveInheritedEnv }
-        : {}),
-      ...(lookup === 'recover' ? {} : { refreshEnvironmentAfterMiss: undefined }),
-      ...(launchDirectory ? { resolveWorkingDirectory: () => launchDirectory } : {})
-    }
-    const sources = await resolveClaudeChildEnvSources(launchDeps)
-    assertStructuredAgentResolutionCurrent(operation)
-    const configDir = requireLegacyAgentSessionAccountHome(accountHome).path
-    const { command, prefixArgs, env, account } = await resolveClaudeStructuredInvocation(
-      launchDeps,
-      (base) => ({ ...base, ...claudeConfigDirEnvPatch(configDir, { env: base }) }),
-      sources
-    )
+    const resolved = instanceLaunch
+      ? { ...instanceLaunch, account: 'system' as const, overlayEntries: [] as [string, string][] }
+      : await (async () => {
+          const launchDeps = {
+            ...deps,
+            operation,
+            ...(lookup !== 'recover'
+              ? { resolveInheritedEnv: deps.resolveSavedEnvironment ?? deps.resolveInheritedEnv }
+              : {}),
+            ...(lookup === 'recover' ? {} : { refreshEnvironmentAfterMiss: undefined }),
+            ...(launchDirectory ? { resolveWorkingDirectory: () => launchDirectory } : {})
+          }
+          const sources = await resolveClaudeChildEnvSources(launchDeps)
+          assertStructuredAgentResolutionCurrent(operation)
+          const dir = requireLegacyAgentSessionAccountHome(accountHome).path
+          const inv = await resolveClaudeStructuredInvocation(
+            launchDeps,
+            (base) => ({ ...base, ...claudeConfigDirEnvPatch(dir, { env: base }) }),
+            sources
+          )
+          return {
+            ...inv,
+            configDir: dir,
+            overlayEntries: Object.entries(sources.overlay ?? {}).sort()
+          }
+        })()
+    const { command, prefixArgs, env, account, configDir, overlayEntries } = resolved
     assertStructuredAgentResolutionCurrent(operation)
     // A command line that may name files relative to the chat's folder runs there, reading only
     // user settings so the project's settings never narrow the account's list.
@@ -203,7 +218,7 @@ export function createClaudeModelCatalogProbe(
         prefixArgs,
         args,
         cwd: listIn,
-        overlay: Object.entries(sources.overlay ?? {}).sort()
+        overlay: overlayEntries
       },
       run: async (
         signal?: AbortSignal,
@@ -293,22 +308,5 @@ export function createClaudeModelCatalogProbe(
       }
     }
   }
-  return Object.assign<
-    AgentModelCatalogProbe,
-    Pick<AgentModelCatalogProbe, 'resolve' | 'resolveLegacy'>
-  >(
-    async (home, options) =>
-      (
-        await resolve(
-          home,
-          options?.cwd ?? options?.workspacePath ?? process.cwd(),
-          'recover',
-          options?.operation
-        )
-      ).run(options?.signal, options?.operation, options?.selectedModels, options?.publish),
-    {
-      resolve,
-      resolveLegacy: (home, operation, lookup) => resolve(home, undefined, lookup, operation)
-    }
-  )
+  return bindClaudeCatalogProbe(deps.resolveInheritedEnv, resolve)
 }

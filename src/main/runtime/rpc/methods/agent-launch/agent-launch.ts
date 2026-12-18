@@ -1,21 +1,21 @@
 /** Capability-gated surface routing; callers must inspect outcome.kind and receipt for fallback reasons.
  * Keep worktree.create's PTY/handle contract for older clients.
  * operationId adds durable at-most-once execution and recorded replay; unknown outcomes refuse, while stranded-surface recovery remains separate. */
+import { runAgentLaunch } from './run-agent-launch'
 import { agentLaunchFeatureRequirement } from '../../startup/agent-launch-feature-requirement'
 import { AgentLaunchTabClosedError } from '../../../../../shared/agent-launch/contracts/agent-launch-tab-closed'
 import { computeAgentLaunchFingerprint } from '../../../../../shared/agent-launch/contracts/agent-launch-operation'
 import type { AgentLaunchResult } from '../../../../../shared/agent-launch/contracts/agent-launch-intent'
 import { agentSessionOperationKey } from '../../../../../shared/agent-session/lifecycle/operations/agent-session-operation-ledger'
-import { executeAgentLaunch } from '../../../../agent-launch/agent-launch-executor'
 import { trackTerminalSpawnDispatch } from '../../../../agent-launch/agent-launch-not-started'
 import type { RpcContext } from '../../core'
 import { defineLayoutWriteMethod } from '../../layout-write-method'
-import { pluginAgentLaunchPolicy, type HostLaunchContext } from './agent-launch-host-context'
 import {
-  admitAgentLaunchOperation,
-  agentLaunchOperationCallerKey,
-  type ReplaySafeLaunch
-} from './agent-launch-replay'
+  namedLaunchContext,
+  pluginAgentLaunchPolicy,
+  type HostLaunchContext
+} from './agent-launch-host-context'
+import { admitAgentLaunchOperation, agentLaunchOperationCallerKey } from './agent-launch-replay'
 import {
   AgentLaunchExecutionError,
   agentLaunchRefusalError,
@@ -27,21 +27,16 @@ import {
 } from './agent-launch-execution-outcome'
 import {
   AgentLaunch,
+  AgentLaunchNamedProfile,
   AgentLaunchReplay,
   type AgentLaunchParams
 } from '../../../../../shared/rpc-contract/agent-launch/agent-launch-params'
-import { agentLaunchSurfaceFactory } from './agent-launch-surfaces'
 import { prepareAgentHandoffCard } from './agent-launch-handoff-card'
 import {
   agentLaunchFailureCode,
   launchFailureWithoutEffectsCode
 } from './agent-launch-failure-code'
-import {
-  agentLaunchCallerNavigationId,
-  callerRendersLaunchedChat,
-  selectLaunchedTab
-} from './agent-launch-caller-selection'
-import { agentLaunchWorkspaceFactory } from './agent-launch-worktree-creation'
+import { callerRendersLaunchedChat } from './agent-launch-caller-selection'
 import {
   assertAgentLaunchTargetAuthorized,
   supportsAgentLaunch
@@ -49,54 +44,11 @@ import {
 import { resolveUnlaunchedIntent } from './agent-launch-intent-resolution'
 import {
   publishEarlyTab,
-  withPlacement,
+  publishAgentLaunchTabEarly,
   type AgentLaunchView
 } from './agent-launch-tab-publication'
 import { legacyAgentLaunchCreateDedupeOptions } from '../../../workspaces/creation/worktree-create-idempotency'
 import { activeAgentLaunchesFor } from './agent-launch-active'
-
-async function runAgentLaunch(
-  { intent, decidedMode }: Awaited<ReturnType<typeof resolveUnlaunchedIntent>>,
-  context: HostLaunchContext,
-  view: AgentLaunchView,
-  replaySafe?: ReplaySafeLaunch
-): Promise<AgentLaunchResult> {
-  const callerNavigationId = agentLaunchCallerNavigationId(context)
-  const result = await executeAgentLaunch({
-    runtime: context.runtime,
-    intent,
-    decidedMode,
-    ...(context.agentLaunchPolicy?.signal && { signal: context.agentLaunchPolicy.signal }),
-    surfaces: agentLaunchSurfaceFactory(
-      context,
-      replaySafe?.attachOperationId,
-      replaySafe?.callerKey,
-      // Workspace creation keeps host-wide chat activation, so the host's other clients open the new workspace on the chat.
-      callerNavigationId !== null && intent.target.kind === 'existing',
-      replaySafe?.terminalSpawn,
-      view
-    ),
-    workspaces: agentLaunchWorkspaceFactory(context, intent.agent),
-    // The tab is shown as it is published, not after a prompt that can take a minute to land.
-    onSurfacePublished: async (surface) => {
-      try {
-        context.agentLaunchPolicy?.onSurfacePublished?.(surface)
-      } catch (error) {
-        console.warn('[agent-launch] publication bookkeeping failed', error)
-      }
-      view.early?.surfacePublished(surface)
-      replaySafe?.recordSurface(withPlacement(surface, view))
-      await selectLaunchedTab(
-        context,
-        surface,
-        view.presentation,
-        callerNavigationId,
-        intent.target.kind !== 'existing'
-      )
-    }
-  })
-  return withPlacement(result, view)
-}
 
 /** Legacy unnamed launches retain the bounded create dedupe cache; named operations use durable admission. */
 function runLegacyAgentLaunch(
@@ -133,8 +85,8 @@ async function executeReplaySafeAgentLaunch(
   context: HostLaunchContext,
   fingerprint: string
 ): Promise<AgentLaunchResult> {
-  // The tab is the host's first act: admission has a cold cost the user should not watch.
-  const early = await publishEarlyTab(params, context)
+  // Bound launches cannot publish a tab before admission and wrapper validation.
+  const early = context.profileBinding ? null : await publishEarlyTab(params, context)
   let admission: Awaited<ReturnType<typeof admitAgentLaunchOperation>>
   try {
     admission = await admitAgentLaunchOperation(context, params, fingerprint, Date.now())
@@ -176,12 +128,50 @@ async function executeAdmittedAgentLaunch(
   let resolved: Awaited<ReturnType<typeof resolveUnlaunchedIntent>>
   try {
     resolved = await resolveUnlaunchedIntent(params, context.runtime, view.early, {
+      profileBinding: context.profileBinding,
       callerRendersStructured: callerRendersLaunchedChat(context, params.agent)
     })
   } catch (error) {
     await settleQuietly(admission.fail(agentLaunchFailureCode(error), error))
     throw error
   }
+  if (
+    context.profileBinding &&
+    params.surface === 'terminal' &&
+    params.placement &&
+    resolved.intent.target.kind === 'existing'
+  ) {
+    const target = resolved.intent.target
+    const early = await publishAgentLaunchTabEarly(
+      { ...params, target: { kind: 'existing', worktree: `id:${target.worktree}` } },
+      context
+    ).catch(() => null)
+    if (early) {
+      early.executing()
+      return withEarlyTab(early, () =>
+        runAdmittedLaunch(
+          params,
+          context,
+          admission,
+          { ...view, early },
+          { ...resolved, intent: { ...resolved.intent, paneKey: early.paneKey } }
+        )
+      )
+    }
+  }
+  return runAdmittedLaunch(params, context, admission, view, resolved)
+}
+
+async function runAdmittedLaunch(
+  params: AgentLaunchParams & { operationId: string },
+  context: HostLaunchContext,
+  admission: Extract<
+    Awaited<ReturnType<typeof admitAgentLaunchOperation>>,
+    { decision: 'execute' }
+  >,
+  view: AgentLaunchView,
+  resolved: Awaited<ReturnType<typeof resolveUnlaunchedIntent>>
+): Promise<AgentLaunchResult> {
   const terminalSpawn = trackTerminalSpawnDispatch()
   const handedOff = prepareAgentHandoffCard(params, context)
   let result: AgentLaunchResult
@@ -221,7 +211,8 @@ function runReplaySafeAgentLaunch(
 ): Promise<AgentLaunchResult> {
   const callerKey = agentLaunchOperationCallerKey(context)
   const key = agentSessionOperationKey(callerKey, params.operationId)
-  const fingerprint = computeAgentLaunchFingerprint(params)
+  const { profileBinding } = context
+  const fingerprint = computeAgentLaunchFingerprint({ ...params, profileBinding })
   const activeAgentLaunches = activeAgentLaunchesFor(context.runtime)
   const active = activeAgentLaunches.get(key)
   if (active) {
@@ -241,24 +232,42 @@ function runReplaySafeAgentLaunch(
   return promise
 }
 
+async function launchWithReplay(
+  params: AgentLaunchParams & { operationId: string },
+  context: HostLaunchContext
+): Promise<AgentLaunchResult> {
+  if (!supportsAgentLaunch(context)) {
+    throw new Error('agent_launch_replay_unsupported')
+  }
+  assertAgentLaunchTargetAuthorized(params.target, context)
+  try {
+    return await runReplaySafeAgentLaunch(params, context)
+  } catch (error) {
+    throw agentLaunchReplayAnswer(error, context)
+  }
+}
+
 export const AGENT_LAUNCH_METHODS = [
+  defineLayoutWriteMethod({
+    name: 'agent.launchNamedProfile',
+    requires: ['accounts'],
+    permission: 'workspace',
+    share: 'not-shared',
+    params: AgentLaunchNamedProfile,
+    handler: async ({ profileBinding, ...params }, context): Promise<AgentLaunchResult> => {
+      return launchWithReplay(params, {
+        ...namedLaunchContext(context, profileBinding, params.surface),
+        profilePlacement: params.placement
+      })
+    }
+  }),
   defineLayoutWriteMethod({
     name: 'agent.launchReplay',
     requires: agentLaunchFeatureRequirement,
     permission: 'workspace',
     share: 'not-shared',
     params: AgentLaunchReplay,
-    handler: async (params, context): Promise<AgentLaunchResult> => {
-      if (!supportsAgentLaunch(context)) {
-        throw new Error('agent_launch_replay_unsupported')
-      }
-      assertAgentLaunchTargetAuthorized(params.target, context)
-      try {
-        return await runReplaySafeAgentLaunch(params, context)
-      } catch (error) {
-        throw agentLaunchReplayAnswer(error, context)
-      }
-    }
+    handler: launchWithReplay
   }),
   defineLayoutWriteMethod({
     name: 'agent.launch',

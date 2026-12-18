@@ -73,6 +73,8 @@ export type StructuredAgentSessionOptionState = AgentSessionChildPermissionField
   /** The latest listing failed because the agent isn't signed in, so no models can show yet. */
   catalogSignedOut?: boolean
   fastModeRestricted?: boolean
+  /** True when the chat belongs to a named local agent instance rather than the host default CLI. */
+  profileScoped?: true
 }
 
 /** Seed definitions supply geometry; only accepted input or host inventory can name a model. */
@@ -109,6 +111,7 @@ export function applyStructuredAgentSessionModelCatalog(
   options: { newLaunch: boolean; coherentCatalog?: boolean }
 ): StructuredAgentSessionOptionState {
   const installed = usesInstalledAgentModelCatalog(state.record.agent, options.coherentCatalog)
+  state = catalog.profileScoped && !state.profileScoped ? { ...state, profileScoped: true } : state
   const listingInProgress = catalog.listingInProgress === true
   const catalogSignedOut = catalog.unavailable?.reason === 'notSignedIn'
   if (Boolean(state.catalogSignedOut) !== catalogSignedOut) {
@@ -179,7 +182,9 @@ export function applyStructuredAgentSessionOptions(
     delete acceptedInputSources.effort
   }
   const installed = usesInstalledAgentModelCatalog(state.record.agent, launch.coherentCatalog)
-  const keepCatalog = installed || result.modelsKnown === false
+  const profileScoped = result.profileScoped ?? state.profileScoped
+  const useLiveProfile = profileScoped && state.catalogSource === 'seed' && result.models.length > 0
+  const keepCatalog = (installed && !useLiveProfile) || result.modelsKnown === false
   let answeredCatalog = structuredAgentSessionOptionCatalog(seed, result, state.record.agent)
   if (usesModelSpecificAcpEfforts(state.record.agent)) {
     answeredCatalog = {
@@ -209,6 +214,7 @@ export function applyStructuredAgentSessionOptions(
   )
   return {
     ...state,
+    ...(profileScoped ? { profileScoped: true as const } : {}),
     optionsAnswerPresent: true,
     acceptedInputsStale: undefined,
     interactionModeSupported: current.interactionMode !== undefined,

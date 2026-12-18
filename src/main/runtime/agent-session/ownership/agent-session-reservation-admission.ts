@@ -1,3 +1,4 @@
+import { sameSessionProfile } from '../../../../shared/agent-launch/contracts/named-agent-profile'
 /** Evaluate reservation identity/replay/CAS without I/O; commit applies the winning record and operation row in one store transaction. */
 
 import { agentSessionRefusalError } from '../../../../shared/agent-session/failures/agent-session-wire-refusals'
@@ -56,6 +57,8 @@ export type AgentSessionReserveRequest = {
   sessionId: string
   location: AgentSessionExecutionLocation
   provider: StructuredAgentId
+  agentProfile?: AgentSessionRecord['agentProfile']
+  codexProfile?: AgentSessionRecord['codexProfile']
   accountHome: AgentSessionAccountHome
   /** Arguments pinned on first reservation so owner replacement repeats the same launch. */
   launchArgs?: AgentSessionLaunchArgs
@@ -194,6 +197,7 @@ export function applyAgentSessionReservation(
   if (
     !agentSessionExecutionLocationsEqual(existing.location, request.location) ||
     existing.provider !== request.provider ||
+    (request.expectedFence === null && !sameSessionProfile(existing, request)) ||
     !agentSessionAccountHomesEqual(existing.accountHome, request.accountHome)
   ) {
     // Location/provider/account define identity; changing any would fork the session.

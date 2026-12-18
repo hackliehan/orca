@@ -13,6 +13,14 @@ import type {
 } from '../../../../../../shared/folder-workspaces/folder-workspace-create'
 
 export type SubmitFolderWorkspaceCreateParams = {
+  onInstanceReady?: (
+    worktreeId: string,
+    context?: {
+      prompt?: string
+      draftPrompt?: string
+      presentation?: 'focused' | 'background'
+    }
+  ) => void
   setupSupported?: boolean
   setupApproval?: Pick<
     FolderWorkspaceCreateInput,

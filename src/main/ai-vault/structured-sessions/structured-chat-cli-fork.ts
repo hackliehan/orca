@@ -42,6 +42,8 @@ export function isStructuredChatCliForkSourceCurrent(
   const record = getStructuredAgentSessionHost()?.deps.store.getRecord(sessionId)
   return Boolean(
     record &&
+    !record.agentProfile &&
+    !record.codexProfile &&
     record.location.workspaceId === workspaceId &&
     record.location.executionHostId === LOCAL_EXECUTION_HOST_ID &&
     record.location.wslDistro === null
@@ -57,6 +59,12 @@ export async function prepareStructuredChatCliFork(
     host && host.deps.store.selectWritableRecord(args.sourceChat.sessionId).kind !== 'missing'
       ? host.deps.store.requireWritableRecord(args.sourceChat.sessionId)
       : undefined
+  if (record?.agentProfile || record?.codexProfile) {
+    const label = record.provider === 'codex' ? 'Codex' : record.provider
+    throw new Error(
+      `This chat uses a ${label} instance. Open a new terminal from its instance menu.`
+    )
+  }
   const metadata = record && structuredAgentRuntimeMetadata(record.provider)
   const head = record && agentSessionProviderHandleChainHead(record.providerHandleChain)
   if (
@@ -85,6 +93,8 @@ export async function prepareStructuredChatCliFork(
     const current = host.deps.store.requireWritableRecord(record.sessionId)
     const currentHead = agentSessionProviderHandleChainHead(current.providerHandleChain)
     if (
+      current.agentProfile ||
+      current.codexProfile ||
       current.location.workspaceId !== record.location.workspaceId ||
       current.location.executionHostId !== record.location.executionHostId ||
       current.location.wslDistro !== record.location.wslDistro ||

@@ -1,3 +1,4 @@
+import * as profiles from '../../agent-launch/contracts/named-agent-profile'
 import { isAgentSessionId } from '../identity/agent-session-id'
 import { isOptionalUsageLimitContinueCancel } from './stopping/agent-session-usage-limit-continue'
 import type { AgentSessionDeathEvidence } from './leases/agent-session-death-evidence'
@@ -130,6 +131,8 @@ export type AgentSessionRecord = AgentSessionProviderSwitchFields & {
   provider: string
   providerHandleChain: AgentSessionProviderHandleLink[]
   providerContextBoundary?: AgentSessionProviderContextBoundary
+  agentProfile?: profiles.AgentProfileBinding
+  codexProfile?: profiles.CodexProfileIdentity
   accountHome: AgentSessionAccountHome
   /** Where the latest proven runtime actually launched; absent before any or from older hosts. */
   launchedAccount?: AgentSessionLaunchedAccount
@@ -320,6 +323,7 @@ export function isPersistedAgentSessionObservationRecord(
     isAgentSessionId(record.sessionId) &&
     isAgentSessionExecutionLocation(record.location) &&
     isStructuredAgentId(record.provider) &&
+    profiles.validSessionProfile(record, record.location) &&
     isAgentSessionAccountHome(record.accountHome) &&
     isOptionalAgentSessionLaunchedAccount(record.launchedAccount) &&
     (record.launchDirectory === undefined ||

@@ -11,13 +11,14 @@ export function codexAcquireCatalogAccess(
     CodexStructuredSessionAdapterDeps,
     'modelCatalog' | 'readModelCatalog' | 'demandModelCatalog'
   >,
-  launch: Pick<CodexStructuredLaunch, 'codexHome'>,
+  launch: Pick<CodexStructuredLaunch, 'codexHome' | 'codexProfile'>,
   sessionId?: string
 ): CodexSessionCatalogAccess | undefined {
   const access = agentModelCatalogSessionAccess(
     deps.modelCatalog,
     CODEX_STRUCTURED_AGENT,
-    launch.codexHome
+    launch.codexHome,
+    launch.codexProfile?.binding
   )
   const demand = deps.demandModelCatalog
   return access && sessionId

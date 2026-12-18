@@ -1,7 +1,9 @@
+import { ProfileHandoff } from './ProfileHandoff'
+import { useNamedCodexProfiles } from '../agent/use-named-codex-profiles'
 import { useAgentPickerDraftScope } from '../agent/AgentLaunchSetupButton'
 import { agentsOfferedForLaunch } from '@/lib/agent-session/launch/inventory/host-chat-program'
 import { worktreeLaunchWorkspace } from '@/lib/agent-session/launch/routing/agent-launch-route-input'
-import { useCallback, useEffect, useId, useLayoutEffect, useRef, useState } from 'react'
+import { useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react'
 import { Loader2 } from 'lucide-react'
 import { AgentLaunchPicker } from '@/components/agent/AgentLaunchPicker'
 import {
@@ -22,13 +24,7 @@ import {
   DialogTitle
 } from '@/components/ui/dialog'
 import { DialogCancel, DialogError } from '@/components/ui/dialog-parts'
-import {
-  Select,
-  SelectContent,
-  SelectItem,
-  SelectTrigger,
-  SelectValue
-} from '@/components/ui/select'
+import { ContinuationContextSelect } from './ContinuationContextSelect'
 import { useTranslate } from '@/i18n/use-translate'
 import { getAgentCatalog, getAgentLabel } from '@/lib/agent-catalog/agent-catalog'
 import {
@@ -69,7 +65,6 @@ export function AgentSessionContinuationDialog({
   const workspace = request ? worktreeLaunchWorkspace(request.worktreeId) : null
   const abortRef = useRef<AbortController | null>(null)
   const agentFieldRef = useRef<HTMLDivElement>(null)
-  const contextLabelId = useId()
   const settings = useAppStoreKey('settings')
   const updateSettings = appStoreActions.updateSettings
   const handleSetDefaultAgent = useCallback(
@@ -86,6 +81,9 @@ export function AgentSessionContinuationDialog({
     entry?: AgentPickerEntry
   } | null>(null)
   const detectionTarget = useAgentDetectionTargetForWorktree(request?.worktreeId ?? null)
+  const localProfiles = useNamedCodexProfiles(
+    open && !!request && detectionTarget?.kind === 'local'
+  )
   const [contextPick, setContextPick] = useState<{
     request: AgentSessionContinuationRequest | null
     mode: AgentSessionContinuationContextMode
@@ -110,6 +108,19 @@ export function AgentSessionContinuationDialog({
   const [showStarting, setShowStarting] = useState(false)
   const disabledAgents = settings?.disabledTuiAgents ?? EMPTY_DISABLED_AGENTS
 
+  const eligibleProfiles = (localProfiles.profiles ?? []).filter(
+    (row) =>
+      row.enabled &&
+      isContinuationAgentAllowed(
+        row.baseAgent,
+        request?.source.sourceAgent,
+        request?.avoidSourceAgent
+      ) &&
+      (row.supportsChat && (row.preferences?.opensAs ?? 'chat') === 'chat'
+        ? localProfiles.chat
+        : localProfiles.terminal)
+  )
+  const allowProfiles = Boolean(localProfiles.active && eligibleProfiles.length > 0)
   const observation = useAgentMenuObservation(
     workspace ? { workspace, launchCwd: request?.initialCwd } : null,
     open && Boolean(request),
@@ -279,6 +290,7 @@ export function AgentSessionContinuationDialog({
     <Dialog open={open} onOpenChange={onOpenChange}>
       <DialogContent
         size="form"
+        scrollable
         onOpenAutoFocus={(event) => {
           event.preventDefault()
           const field = agentFieldRef.current
@@ -306,95 +318,80 @@ export function AgentSessionContinuationDialog({
                 )}
           </DialogDescription>
         </DialogHeader>
-
-        <div
-          className="grid min-w-0 gap-1.5 outline-none"
-          ref={agentFieldRef}
-          tabIndex={-1}
-          role="group"
-          aria-label={t('components.agentSessionContinuation.agent', 'Agent')}
-        >
-          <label className="text-[13px] font-medium">
-            {t('components.agentSessionContinuation.agent', 'Agent')}
-          </label>
-          <AgentLaunchPicker
-            draftScope={draftScope}
-            disabled={controlsDisabled}
-            model={destinationModel}
-            worktreeId={request?.worktreeId}
-            agent={selectedAgent}
-            cli={selection.cli}
-            value={currentPick?.draft}
-            defaultAgent={settings?.defaultTuiAgent ?? null}
-            onSetDefault={handleSetDefaultAgent}
-            onPick={(agent, draft, entry) =>
-              setPick({ request, agent, surface: draft?.surface, draft, entry })
-            }
-          />
-          {agentStatus ? <p className="text-xs text-muted-foreground">{agentStatus}</p> : null}
-          {detectionFailed && !preparing && !detecting ? (
-            <DialogError>
-              {t(
-                'components.agentSessionContinuation.detectionFailed',
-                'Could not detect Agents on this workspace host.'
-              )}
-            </DialogError>
-          ) : null}
-        </div>
-
-        <div className="grid min-w-0 gap-1.5">
-          <label id={contextLabelId} className="text-[13px] font-medium">
-            {t('components.agentSessionContinuation.context', 'Context')}
-          </label>
-          <Select
-            disabled={controlsDisabled}
-            value={contextMode}
-            onValueChange={(value) => {
-              if (value === 'focused' || value === 'full') {
-                setContextPick({ request, mode: value })
-              }
+        {localProfiles.active && request ? (
+          <ProfileHandoff
+            key={`${request.worktreeId}:${request.replacedSessionId ?? ''}:${request.source.transcriptPath ?? ''}:${request.source.capturedText.length}`}
+            request={request}
+            profiles={eligibleProfiles}
+            defaultProfileId={localProfiles.defaultProfileId}
+            loading={localProfiles.loading}
+            disabled={!allowProfiles}
+            triggerRef={agentFieldRef}
+            signal={() => abortRef.current?.signal}
+            onStarted={() => {
+              onOpenChange(false)
+              onStarted?.()
             }}
-          >
-            <SelectTrigger aria-labelledby={contextLabelId} className="min-w-0 w-full" size="sm">
-              <SelectValue />
-            </SelectTrigger>
-            <SelectContent>
-              <SelectItem value="focused">
-                {t(
-                  'components.agentSessionContinuation.modeLatestStatus',
-                  'Latest status (recommended)'
-                )}
-              </SelectItem>
-              <SelectItem value="full" disabled={!hasFullContext}>
-                {t('components.agentSessionContinuation.modeFullTranscript', 'Full transcript')}
-              </SelectItem>
-            </SelectContent>
-          </Select>
-          {contextMode === 'full' ? (
-            // Why only here: the cost warning is the one thing this choice needs to say.
-            <p className="text-xs text-muted-foreground">
-              {t(
-                'components.agentSessionContinuation.modeFullCost',
-                'Slower, and uses more of your plan or API credits.'
-              )}
-            </p>
-          ) : null}
-        </div>
+          />
+        ) : (
+          <>
+            <div
+              className="grid min-w-0 gap-1.5 outline-none"
+              ref={agentFieldRef}
+              tabIndex={-1}
+              role="group"
+              aria-label={t('components.agentSessionContinuation.agent', 'Agent')}
+            >
+              <label className="text-[13px] font-medium">
+                {t('components.agentSessionContinuation.agent', 'Agent')}
+              </label>
+              <AgentLaunchPicker
+                draftScope={draftScope}
+                disabled={controlsDisabled}
+                model={destinationModel}
+                worktreeId={request?.worktreeId}
+                agent={selectedAgent}
+                cli={selection.cli}
+                value={currentPick?.draft}
+                defaultAgent={settings?.defaultTuiAgent ?? null}
+                onSetDefault={handleSetDefaultAgent}
+                onPick={(agent, draft, entry) =>
+                  setPick({ request, agent, surface: draft?.surface, draft, entry })
+                }
+              />
+              {agentStatus ? <p className="text-xs text-muted-foreground">{agentStatus}</p> : null}
+              {detectionFailed && !preparing && !detecting ? (
+                <DialogError>
+                  {t(
+                    'components.agentSessionContinuation.detectionFailed',
+                    'Could not detect Agents on this workspace host.'
+                  )}
+                </DialogError>
+              ) : null}
+            </div>
 
-        <DialogFooter>
-          <DialogCancel>{t('components.native-chat.question.cancel', 'Cancel')}</DialogCancel>
-          <Button
-            type="button"
-            size="sm"
-            disabled={startDisabled}
-            onClick={() => void handleStart()}
-          >
-            {showStarting ? <Loader2 className="size-3.5 animate-spin" /> : null}
-            {starting
-              ? t('components.agentSessionContinuation.starting', 'Starting…')
-              : t('components.agentSessionContinuation.startSessionSentence', 'Start session')}
-          </Button>
-        </DialogFooter>
+            <ContinuationContextSelect
+              controlsDisabled={controlsDisabled}
+              contextMode={contextMode}
+              hasFullContext={hasFullContext}
+              onChange={(mode) => setContextPick({ request, mode })}
+            />
+            <DialogFooter>
+              <DialogCancel>{t('components.native-chat.question.cancel', 'Cancel')}</DialogCancel>
+              <Button
+                type="button"
+                size="sm"
+                disabled={startDisabled}
+                onClick={() => void handleStart()}
+              >
+                {showStarting ? <Loader2 className="size-3.5 animate-spin" /> : null}
+                {starting
+                  ? t('components.agentSessionContinuation.starting', 'Starting…')
+                  : t('components.agentSessionContinuation.startSessionSentence', 'Start session')}
+              </Button>
+            </DialogFooter>
+          </>
+        )}
       </DialogContent>
     </Dialog>
   )

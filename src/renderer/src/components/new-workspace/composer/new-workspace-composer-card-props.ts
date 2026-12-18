@@ -47,6 +47,8 @@ export type NewWorkspaceComposerCardProps = {
   composerRef?: React.RefObject<HTMLDivElement | null>
   onComposerNodeChange?: (node: HTMLDivElement | null) => void
   nameInputRef?: React.RefObject<HTMLInputElement | null>
+  instancePicker?: React.ReactNode
+  instanceSelected?: boolean
   quickAgent: TuiAgent | null
   agentSurfaceRows?: AgentComboboxSurfaceRows
   disabledTuiAgents?: readonly TuiAgent[]

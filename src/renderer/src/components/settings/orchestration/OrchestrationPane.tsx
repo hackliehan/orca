@@ -76,6 +76,9 @@ export function OrchestrationPane({
     (plan: BundledSkillPlan | undefined) =>
       plan || activeSkillRuntime.agentRuntime?.runtime === 'wsl' ? (
         <OrchestrationSkillAgentCoverage
+          localProfiles={
+            hostScope.target.kind === 'local' && activeSkillRuntime.agentRuntime?.runtime !== 'wsl'
+          }
           embedded
           plan={plan}
           skills={discoveredSkills}
@@ -84,6 +87,7 @@ export function OrchestrationPane({
         />
       ) : null,
     [
+      hostScope.target.kind,
       activeSkillRuntime.agentRuntime,
       discoveredSkills,
       discoveredSkillSources,

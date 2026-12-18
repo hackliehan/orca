@@ -1,3 +1,4 @@
+import { openNamedCodexConnection } from '../launch/named-codex-structured-launch'
 import {
   spawnCodexAppServerConnection,
   spawnRelayedCodexAppServerConnection
@@ -61,12 +62,17 @@ export function codexConnectionOpener(
     | 'ephemeral'
     | 'threadConfig'
     | 'launchAccount'
+    | 'profileBinding'
+    | 'codexProfile'
   >,
   /** The chat's start: cancelled or superseded, or its Stop aborted the signal. */
   startup: { attempt?: { readonly cancelled: boolean }; signal?: AbortSignal | undefined } = {},
   platform: NodeJS.Platform = process.platform,
   pool: () => Pick<ReturnType<typeof sharedCodexServerPool>, 'open'> = sharedCodexServerPool
 ): CodexConnectionOpen {
+  if (launch.codexProfile) {
+    return openNamedCodexConnection(launch.codexProfile)
+  }
   if (deps.openConnection) {
     return deps.openConnection
   }
@@ -174,6 +180,7 @@ export function codexConnectionOpener(
         codexVersion: launch.codexVersion ?? null,
         ...(freshStart ? { freshStart } : {}),
         ...(launch.launchAccount ? { launchAccount: launch.launchAccount } : {}),
+        ...(launch.profileBinding ? { profileBinding: launch.profileBinding } : {}),
         // A shared server runs no daemon tool front, and an ephemeral thread has no persisted
         // history to rebuild after a restart, so either ends with this app.
         keepable: !appBound

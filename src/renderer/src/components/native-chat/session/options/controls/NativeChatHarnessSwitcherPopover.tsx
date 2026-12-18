@@ -22,6 +22,7 @@ import {
   type AgentPickerEntry
 } from '../../../../../../../shared/agent-launch/picker/agent-launch-picker'
 import { agentPickerEffectiveChoices } from '../../../../../../../shared/agent-launch/picker/agent-launch-picker-effective-choices'
+import type { AgentSessionModelOption } from '../../../../../../../shared/agent-session/options/model-catalog/agent-session-model-option'
 import type {
   SessionOptionDescriptor,
   SessionOptionsCliUpdate,
@@ -98,6 +99,8 @@ type NativeChatHarnessSwitcherPopoverProps = {
   options: readonly SessionOptionDescriptor[]
   pendingIds: ReadonlySet<string>
   cliUpdate?: SessionOptionsCliUpdate
+  profileScoped?: boolean
+  sessionModels?: readonly AgentSessionModelOption[]
   onActiveCliUpdated?: () => void
   onSetOption: (descriptor: SessionOptionDescriptor, value: SessionOptionValue) => void
   onClose: () => void
@@ -111,6 +114,8 @@ function HarnessSwitcherBody({
   options,
   pendingIds,
   cliUpdate,
+  profileScoped,
+  sessionModels,
   onActiveCliUpdated,
   onSetOption,
   onClose,
@@ -165,13 +170,18 @@ function HarnessSwitcherBody({
         })
       : t('components.native-chat.harnessSwitch.serverOff', "This server can't switch agents yet")
   }, [hostName, hostOutdated, unavailable, t])
-  const agentDisabledReason = useMemo(
-    () =>
-      lockReason
-        ? (entry: AgentPickerEntry) => (entry.agent === activeAgent ? null : lockReason)
-        : undefined,
-    [activeAgent, lockReason]
-  )
+  const profileLockReason = profileScoped
+    ? t(
+        'components.native-chat.harnessSwitch.profileBound',
+        'This chat is bound to a local agent instance'
+      )
+    : null
+  const agentDisabledReason = useMemo(() => {
+    const reason = lockReason ?? profileLockReason
+    return reason
+      ? (entry: AgentPickerEntry) => (entry.agent === activeAgent ? null : reason)
+      : undefined
+  }, [activeAgent, lockReason, profileLockReason])
   const live = useMemo(() => [model, ...options], [model, options])
   const effort = options.find((row) => row.id === 'effort')
   const effortLevel =
@@ -186,9 +196,10 @@ function HarnessSwitcherBody({
         selectedAgent,
         effortLevel,
         model,
-        options
+        options,
+        { profileScoped, sessionModels }
       ),
-    [entries, activeAgent, selectedAgent, effortLevel, model, options]
+    [entries, activeAgent, selectedAgent, effortLevel, model, options, profileScoped, sessionModels]
   )
   // The picker closes only once the pick it took is saved, so a refused one stays in view.
   const lastSwitch = useRef(Promise.resolve(true))

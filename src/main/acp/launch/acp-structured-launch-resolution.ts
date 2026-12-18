@@ -111,12 +111,9 @@ export type AcpStructuredLaunchPartDeps = {
   dataDirectory: string
 } & Pick<skillRoots.AcpLaunchVisualsDeps, 'logger'>
 
-export type {
-  AcpLaunchInvocation,
-  AcpLaunchInvocationDeps,
-  AcpLaunchSettings
-} from './acp-launch-invocation'
+export type { AcpLaunchInvocation, AcpLaunchInvocationDeps } from './acp-launch-invocation'
 import {
+  instanceInvocation,
   resolveAcpLaunchUserOverrides,
   type AcpLaunchInvocation,
   type AcpLaunchInvocationDeps
@@ -192,18 +189,20 @@ export function acpStructuredLaunchPart(
     const { record } = basis
     const movedHome = await homeBeforeFirstTurn(agentSpec, record, basis, deps.dataDirectory)
     const accountHome = movedHome ?? record.accountHome
-    const invocation = await resolveAcpLaunchInvocation(agentSpec, accountHome, {
-      chat: identity.sessionId,
-      resolveEnvironment: basis.baseEnvironment,
-      resolveLaunchEnv: () => basis.launchEnv(),
-      resolveCommandSettings: basis.commandSettings,
-      refreshEnvironmentAfterMiss: basis.refreshAfterMissingProgram,
-      resolveWorkingDirectory: basis.launchDirectory,
-      ...(deps.resolveCommand ? { resolveCommand: deps.resolveCommand } : {}),
-      ...(deps.homePath ? { homePath: deps.homePath } : {}),
-      ...(deps.inheritedEnv ? { inheritedEnv: deps.inheritedEnv } : {}),
-      dataDirectory: deps.dataDirectory
-    })
+    const invocation = basis.instance
+      ? await instanceInvocation(agentSpec, basis)
+      : await resolveAcpLaunchInvocation(agentSpec, accountHome, {
+          chat: identity.sessionId,
+          resolveEnvironment: basis.baseEnvironment,
+          resolveLaunchEnv: () => basis.launchEnv(),
+          resolveCommandSettings: basis.commandSettings,
+          refreshEnvironmentAfterMiss: basis.refreshAfterMissingProgram,
+          resolveWorkingDirectory: basis.launchDirectory,
+          ...(deps.resolveCommand ? { resolveCommand: deps.resolveCommand } : {}),
+          ...(deps.homePath ? { homePath: deps.homePath } : {}),
+          ...(deps.inheritedEnv ? { inheritedEnv: deps.inheritedEnv } : {}),
+          dataDirectory: deps.dataDirectory
+        })
     const { env, envToDelete, command, prefixArgs, spec, antigravityChatAuth, version } = invocation
     noteManagedServerUse(spec.agent, spec.managedRuntime, version)
     const cwd = await basis.launchDirectory()
@@ -223,7 +222,7 @@ export function acpStructuredLaunchPart(
     const { userArgs, kept, fullAccess, allowUserOverrides } = await resolveAcpLaunchUserOverrides(
       invocation,
       basis,
-      deps.resolveLaunchArgs,
+      basis.instance ? () => basis.instance?.args ?? [] : deps.resolveLaunchArgs,
       cwd
     )
     const inherited = deps.inheritedEnv ?? process.env

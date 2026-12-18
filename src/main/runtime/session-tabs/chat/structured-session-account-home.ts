@@ -85,6 +85,9 @@ export abstract class OrcaRuntimeWithStructuredSessionAccountHome extends OrcaRu
     record: AgentSessionRecord,
     purpose: 'read' | 'identity' = 'read'
   ): Promise<AgentSessionAccountHome | null> {
+    if (record.agentProfile || record.codexProfile) {
+      return record.accountHome
+    }
     const { provider, location } = record
     const metadata = structuredAgentRuntimeMetadata(provider)
     // A chat with no conversation yet starts wherever the selection now points (its catalog read).
@@ -131,6 +134,9 @@ export abstract class OrcaRuntimeWithStructuredSessionAccountHome extends OrcaRu
     record: AgentSessionRecord,
     launchDirectory: string
   ): Promise<AgentSessionAccountHome | CodexPreparedLaunchAccount | null> {
+    if (record.agentProfile || record.codexProfile) {
+      return record.accountHome
+    }
     const { provider, location } = record
     if (!structuredAgentRuntimeMetadata(provider)?.launchFollowsSelection?.()) {
       return null

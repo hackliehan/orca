@@ -93,6 +93,11 @@ export class CodexUsageLimits {
     return true
   }
 
+  accountWindows(): CodexRateLimitWindowsSnapshot {
+    const { primary, secondary, individualLimit } = this.snapshot
+    return { primary, secondary, individualLimit }
+  }
+
   failure(payload: unknown) {
     const info = readCodexErrorInfo(payload)
     if (info?.error !== 'usageLimitExceeded') {

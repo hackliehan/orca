@@ -142,7 +142,7 @@ export const DEFAULT_LAZY_RPC_METHOD_GROUPS: readonly LazyRpcMethodGroup[] = [
     { streamingNames: ['notifications.subscribe'] }
   ),
   group([], async () => (await import('./agent-launch/agent-launch')).AGENT_LAUNCH_METHODS, {
-    exactNames: ['agent.launch', 'agent.launchReplay']
+    exactNames: ['agent.launch', 'agent.launchReplay', 'agent.launchNamedProfile']
   }),
   group(
     ['agent.'],

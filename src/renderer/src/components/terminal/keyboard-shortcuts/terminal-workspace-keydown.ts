@@ -97,13 +97,18 @@ export function handleTerminalWorkspaceKeyDown(
         useAppStore.getState(),
         activeWorktreeId
       )
-      launchAgentTabShortcut(activeWorktreeId, agentShortcut, () => {
-        const latest = useAppStore.getState()
-        return (
-          latest.activeWorktreeId === activeWorktreeId &&
-          getDetectionTargetIdentityForWorktree(latest, activeWorktreeId) === detectionTarget
-        )
-      })
+      launchAgentTabShortcut(
+        activeWorktreeId,
+        agentShortcut,
+        () => {
+          const latest = useAppStore.getState()
+          return (
+            latest.activeWorktreeId === activeWorktreeId &&
+            getDetectionTargetIdentityForWorktree(latest, activeWorktreeId) === detectionTarget
+          )
+        },
+        handleNewTab
+      )
       return
     }
   }

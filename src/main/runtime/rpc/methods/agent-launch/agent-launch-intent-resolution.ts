@@ -1,3 +1,5 @@
+import { preflightLocalProfile } from '../../../../agent-launch/named-agent-profile-store'
+import type { AgentProfileBinding } from '../../../../../shared/agent-launch/contracts/named-agent-profile'
 import { decideAgentLaunchIntentMode } from '../../../../agent-launch/agent-launch-intent-mode'
 /** Resolve selectors and validate terminal reuse without creating a surface. */
 
@@ -95,14 +97,24 @@ export async function resolveUnlaunchedIntent(
   params: AgentLaunchParams,
   runtime: OrcaRuntimeService,
   early: EarlyAgentLaunchTab | null,
-  modeOptions: { terminalOnly?: boolean; callerRendersStructured?: boolean } = {}
+  modeOptions: {
+    profileBinding?: AgentProfileBinding
+    terminalOnly?: boolean
+    callerRendersStructured?: boolean
+  } = {}
 ): Promise<{ intent: ResolvedAgentLaunchIntent; decidedMode: AgentLaunchModeReceipt }> {
   // Before any workspace exists; a reused terminal already runs its agent, so only new launches refuse.
-  if (!params.reuseTerminal) {
+  if (!params.reuseTerminal && !modeOptions.profileBinding) {
     assertTuiAgentLaunchEnabled(
       params.agent,
       runtime.requireStore().getSettings().disabledTuiAgents
     )
+  }
+  if (modeOptions.profileBinding) {
+    if (!params.surface) {
+      throw new Error('agent_profile_surface_unsupported')
+    }
+    await preflightLocalProfile(modeOptions.profileBinding, params.agent)
   }
   const intent = await agentLaunchIntent(params, runtime, early?.paneKey)
   await validateReusedTerminal(intent, runtime)
@@ -117,12 +129,21 @@ export async function resolveUnlaunchedIntent(
           undefined,
           {
             phase: 'before-effects',
+            ...(modeOptions.profileBinding ? { namedAgentWrapper: true } : {}),
             agent: intent.agent,
             workspacePath: intent.target.workspacePath,
             cwd: intent.cwd
           }
         )
       : preflight
+  if (
+    modeOptions.profileBinding &&
+    (intent.target.kind !== 'existing' ||
+      intent.target.connectionId ||
+      decidedMode.mode !== (params.surface === 'chat' ? 'structured' : 'terminal'))
+  ) {
+    throw new Error('agent_profile_host_or_provider_unsupported')
+  }
   assertTerminalLaunchAdmissible(intent, decidedMode.mode)
   return { intent, decidedMode }
 }

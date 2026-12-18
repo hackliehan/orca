@@ -93,3 +93,20 @@ export function agyCurrentLabel(
       )
     : (state.currentAccount?.email ?? undefined)
 }
+
+export function agyAccountDescription(t: Translate, windowsHost: boolean, chats: boolean): string {
+  return windowsHost
+    ? t(
+        'accounts.antigravity.descriptionWindows',
+        "Chats and agy in the terminal share agy's Google accounts. Switching applies to the host default agy credential. Chats can sign in with a Gemini API key or gcloud instead."
+      )
+    : chats
+      ? t(
+          'accounts.antigravity.description',
+          "Chats and agy in the terminal share agy's Google accounts. Chats can sign in with a Gemini API key or gcloud instead."
+        )
+      : t(
+          'accounts.antigravity.terminalDescription',
+          "Uses agy's own saved accounts. Switching applies to new agy sessions."
+        )
+}

@@ -94,7 +94,8 @@ export class CodexSharedServerPool {
       launch,
       options.skillRoots,
       options.codexVersion,
-      options.launchAccount
+      options.launchAccount,
+      options.profileBinding
     )
     // A chat whose run ends with this app (a bot's) never shares a server that outlives it.
     const spec =

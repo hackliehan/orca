@@ -1,4 +1,4 @@
-import { useRef, useState, type ReactNode, type Ref } from 'react'
+import { useRef, useState, type ReactNode } from 'react'
 import { createPortal } from 'react-dom'
 import { AgentLaunchTextModelDefault } from './AgentLaunchTextModelDefault'
 import { AgentPickerModelRow } from './AgentPickerModelRow'
@@ -6,6 +6,7 @@ import {
   agentLaunchSetupModelFilter,
   agentLaunchSetupModelRows
 } from './agent-launch-setup-option-rows'
+import { collapseAntigravityOrchestratorRows } from '../../../../shared/agent-session/options/catalog-providers/antigravity-orchestrator-presets'
 import { useAgentLaunchSetupState, useDemandSetupModelEfforts } from './agent-launch-setup-state'
 import { useSetupModelHighlight } from './use-setup-model-highlight'
 import { AgentPickerLegacyModelsToggle } from './AgentPickerLegacyModelsToggle'
@@ -20,8 +21,7 @@ import {
   AgentPickerEmptySearch,
   AgentPickerSearchResults,
   focusSetupSearch,
-  useAgentPickerSearch,
-  type AgentLaunchSetupSearch
+  useAgentPickerSearch
 } from './agent-picker-search-rows'
 import { Command, CommandList, CommandGroup } from '@/components/ui/command'
 import { useTranslate } from '@/i18n/use-translate'
@@ -39,50 +39,10 @@ import {
   type AgentPickerEdit
 } from '../../../../shared/agent-launch/picker/agent-launch-picker-edits'
 import { agentPickerCatalogAuthoritative } from '../../../../shared/agent-launch/picker/agent-launch-picker-authority'
-import type {
-  AgentPickerDraft,
-  AgentPickerEntry,
-  AgentPickerSurface
-} from '../../../../shared/agent-launch/picker/agent-launch-picker'
+import type { AgentPickerSurface } from '../../../../shared/agent-launch/picker/agent-launch-picker'
 
-export type AgentLaunchSetupPanelProps = {
-  entry: AgentPickerEntry
-  draft: AgentPickerDraft
-  getDraft: () => AgentPickerDraft | undefined
-  mode?: 'launch' | 'select'
-  disabled?: boolean
-  autoFocus?: boolean
-  terminalBlocked?: boolean
-  onDraftChange: (draft: AgentPickerDraft, edit: AgentPickerEdit['kind']) => void
-  onUse: (draft: AgentPickerDraft) => boolean | void | Promise<boolean>
-  /** Select mode: a model pick, which takes the setup instead of only editing it. `close` when Enter picked it. */
-  onPickModel?: (draft: AgentPickerDraft, close: boolean) => void
-  /** The owning popup takes initial focus through this ref. */
-  searchInputRef?: Ref<HTMLInputElement>
-  initialQuery?: string
-  /** Search every agent's models rather than this agent's. */
-  search?: AgentLaunchSetupSearch
-  /** A surface can name its cross-agent search without changing normal model pickers. */
-  searchPlaceholder?: string
-  onSearchQueryChange?: (query: string) => void
-  suppressEmptySearch?: boolean
-  modelListHeader?: ReactNode
-  /** Select mode's bottom section, under the effort row. */
-  children?: ReactNode
-  /** Frames search and models, e.g. beside the agent rail; the rows under them stay full width. */
-  frame?: (pane: ReactNode) => ReactNode
-  /** Optional portal slot above the rail + model pane for full-width cross-agent search. */
-  searchSlot?: HTMLElement | null
-  /** Select mode: a column right of the models that takes effort and speed out of the footer. */
-  effortSlot?: HTMLElement | null
-  effortDefault?: boolean
-  /** Row and search bar density; `switcher` matches the in-chat switcher mock. */
-  density?: 'model' | 'switcher'
-  /** Switcher pane showing an agent other than the committed one: suppress ✓ until a model is picked. */
-  browsing?: boolean
-  /** Rail tabs and search agent rows only browse; empty settled catalogs offer a default row. */
-  browseOnTab?: boolean
-}
+import type { AgentLaunchSetupPanelProps } from './agent-launch-setup-panel-props'
+export type { AgentLaunchSetupPanelProps }
 
 const unframed = (pane: ReactNode) => pane
 
@@ -143,6 +103,20 @@ export function AgentLaunchSetupPanel(props: AgentLaunchSetupPanelProps) {
     legacyExpanded,
     modelInArguments
   )
+  const collapsedModels = collapseAntigravityOrchestratorRows(
+    entry.agent,
+    modelRows.rows,
+    currentModel
+  )
+  const orchestratorFooter =
+    collapsedModels.activePreset && collapsedModels.presets.length >= 2
+      ? {
+          presets: collapsedModels.presets,
+          activePreset: collapsedModels.activePreset,
+          onSelectPreset: (modelId: string) =>
+            pickModel({ kind: 'choice', patch: { model: modelId } })
+        }
+      : null
   const modelList = useRef<HTMLDivElement>(null)
   const listScrollReveal = useScrollRevealScrollbar()
   const highlight = useSetupModelHighlight(
@@ -160,24 +134,23 @@ export function AgentLaunchSetupPanel(props: AgentLaunchSetupPanelProps) {
     mode === 'select' ? handleUse(surface) : footer.current?.launch(surface)
   // Enter opens the surface switched on under Open in; the launch card's filled button is its default.
   const enterSurface = offeredSurface(entry, mode === 'select' ? draft.surface : undefined)
-  const renderModelRow = (model: (typeof modelRows.rows)[number]) => {
-    const current =
-      !browsing && (model.unlisted || (currentModel === model.id && !modelInArguments))
-    return (
-      <AgentPickerModelRow
-        key={model.id}
-        value={model.id}
-        label={model.label}
-        detail={modelRows.details.get(model.id)}
-        legacy={Boolean(modelQuery.trim() && model.legacy)}
-        current={current}
-        disabled={state.modelDisabled}
-        onSelect={() =>
-          (!browsing && model.unlisted) || pickModel({ kind: 'choice', patch: { model: model.id } })
-        }
-      />
-    )
-  }
+  const renderModelRow = (
+    model: (typeof collapsedModels.rows)[number] | (typeof modelRows.legacyRows)[number]
+  ) => (
+    <AgentPickerModelRow
+      key={model.id}
+      value={model.id}
+      label={model.label}
+      detail={('detail' in model ? model.detail : undefined) ?? modelRows.details.get(model.id)}
+      keywords={'keywords' in model ? model.keywords : undefined}
+      legacy={Boolean(modelQuery.trim() && model.legacy)}
+      current={!browsing && (model.unlisted || (currentModel === model.id && !modelInArguments))}
+      disabled={state.modelDisabled}
+      onSelect={() =>
+        (!browsing && model.unlisted) || pickModel({ kind: 'choice', patch: { model: model.id } })
+      }
+    />
+  )
   // Hidden while searching in the launch picker; the switcher keeps its effort footer fixed.
   const optionRows = installed && (isSwitcher || !searching) ? state.optionRows : []
   const searchInput = (
@@ -345,7 +318,7 @@ export function AgentLaunchSetupPanel(props: AgentLaunchSetupPanelProps) {
                       />
                     ) : null}
                     {[
-                      ...modelRows.rows.map(renderModelRow),
+                      ...collapsedModels.rows.map(renderModelRow),
                       ...modelRows.legacyRows.map(renderModelRow),
                       <AgentPickerLegacyModelsToggle
                         key="legacy-toggle"
@@ -371,6 +344,7 @@ export function AgentLaunchSetupPanel(props: AgentLaunchSetupPanelProps) {
           <AgentLaunchSetupSelectFooter
             {...{ entry, draft, optionRows, currentModel, installed, searching, disabled }}
             {...{ density, onEdit: editDraft }}
+            orchestrator={orchestratorFooter}
             effortSlot={isSwitcher ? null : props.effortSlot}
           >
             {props.children}

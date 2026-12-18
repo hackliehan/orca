@@ -74,6 +74,9 @@ export async function resolveUncommittedStructuredCreate<TPrepared>(
   try {
     return await prepare()
   } catch (error) {
+    if (error instanceof Error && /\bagent_profile_[a-z_]+\b/.test(error.message)) {
+      throw error
+    }
     const refusal = precommitRefusal(error, agent)
     return {
       refusal: isAgentSessionCreateAdmissionRefusal(refusal)

@@ -34,6 +34,7 @@ import {
   piSessionlessToolLimit
 } from '../launch/rpc-launch'
 import { checkPiRpcVersion, resolvePiRpcInvocation } from '../launch/rpc-launch-resolution'
+import { bindPiCatalogProbe, type PiInstanceProbeLaunch } from './rpc-catalog-probe-binding'
 import { piModelOptionId, readPiRpcModelOptions, type PiRpcRequester } from './rpc-model-options'
 import { piRpcModelSchema } from './rpc-model-schema'
 
@@ -97,24 +98,28 @@ export function createPiModelCatalogProbe(deps: PiModelCatalogProbeDeps): AgentM
     accountHome: Parameters<AgentModelCatalogProbe>[0],
     _workspace: string,
     lookup: AgentModelCatalogLookup = 'recover',
-    operation?: StructuredAgentResolutionOperation
+    operation?: StructuredAgentResolutionOperation,
+    instanceLaunch?: PiInstanceProbeLaunch
   ) => {
     assertStructuredAgentResolutionCurrent(operation)
     const cwd = deps.homePath ?? homedir()
-    const accountDir = requireLegacyAgentSessionAccountHome(accountHome).path
-    const { env, command, prefixArgs } = await resolvePiRpcInvocation({
-      operation,
-      accountDir,
-      resolveEnvironment:
-        lookup === 'recover'
-          ? deps.resolveEnvironment
-          : (deps.resolveSavedEnvironment ?? deps.resolveEnvironment),
-      commandSettings: deps.resolveCommandSettings?.(),
-      resolveCommand: deps.resolveCommand,
-      refreshEnvironmentAfterMiss:
-        lookup === 'recover' ? deps.refreshEnvironmentAfterMiss : undefined,
-      resolveWorkingDirectory: () => cwd
-    })
+    const accountDir =
+      instanceLaunch?.accountDir ?? requireLegacyAgentSessionAccountHome(accountHome).path
+    const { env, command, prefixArgs } = instanceLaunch
+      ? instanceLaunch
+      : await resolvePiRpcInvocation({
+          operation,
+          accountDir,
+          resolveEnvironment:
+            lookup === 'recover'
+              ? deps.resolveEnvironment
+              : (deps.resolveSavedEnvironment ?? deps.resolveEnvironment),
+          commandSettings: deps.resolveCommandSettings?.(),
+          resolveCommand: deps.resolveCommand,
+          refreshEnvironmentAfterMiss:
+            lookup === 'recover' ? deps.refreshEnvironmentAfterMiss : undefined,
+          resolveWorkingDirectory: () => cwd
+        })
     assertStructuredAgentResolutionCurrent(operation)
     return {
       identity: { command, prefixArgs, cwd },
@@ -148,11 +153,15 @@ export function createPiModelCatalogProbe(deps: PiModelCatalogProbeDeps): AgentM
         if (release.status === 'tooOld') {
           throw new Error(`pi at ${command} does not run structured chats`)
         }
+        const sessionless = piRpcSessionlessEnvironment(env)
         const launch = buildPiRpcLaunch({
           command,
           prefixArgs,
           cwd,
-          ...piRpcSessionlessEnvironment(env),
+          env: sessionless.env,
+          envToDelete: instanceLaunch
+            ? [...new Set([...sessionless.envToDelete, ...instanceLaunch.envToDelete])]
+            : sessionless.envToDelete,
           fullAccess: true,
           tools: piSessionlessToolLimit(release, prefixArgs)
         })
@@ -222,14 +231,5 @@ export function createPiModelCatalogProbe(deps: PiModelCatalogProbeDeps): AgentM
       }
     }
   }
-  return Object.assign<AgentModelCatalogProbe, Pick<AgentModelCatalogProbe, 'resolve'>>(
-    async (home, options) =>
-      (await resolve(home, '', 'recover', options?.operation)).run(
-        options?.signal,
-        options?.operation,
-        options?.selectedModels,
-        options?.publish
-      ),
-    { resolve }
-  )
+  return bindPiCatalogProbe(deps.resolveEnvironment, resolve)
 }

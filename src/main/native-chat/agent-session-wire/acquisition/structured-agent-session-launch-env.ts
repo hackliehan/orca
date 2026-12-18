@@ -14,7 +14,7 @@ export async function pinnedAgentSessionLaunchEnv(
   resolver: LaunchEnvResolver | undefined,
   params: AgentSessionAttachParams
 ): Promise<{ launchEnv: Record<string, string> } | Record<string, never>> {
-  if (!resolver) {
+  if (params.agentProfile || params.codexProfile || !resolver) {
     return {}
   }
   return {
@@ -31,6 +31,12 @@ export async function pinnedAgentSessionLaunchArgs(
   resolver: LaunchArgsResolver | undefined,
   params: AgentSessionAttachParams
 ): Promise<{ launchArgs: string[] } | Record<string, never>> {
+  if (params.agentProfile) {
+    return { launchArgs: params.launchArgs ?? [] }
+  }
+  if (params.codexProfile) {
+    return {}
+  }
   const launchArgs = params.launchArgs ?? (await resolver?.(params.provider))
   return launchArgs ? { launchArgs: [...launchArgs] } : {}
 }

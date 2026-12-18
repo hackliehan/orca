@@ -1,4 +1,6 @@
+import { isLocalMacDesktop } from '../use-named-codex-profiles'
 import { terminalPendingReason } from './new-tab-agent-menu-model'
+import { NamedCodexMenu } from './NamedCodexMenu'
 import { SubscribedAgentLaunchPickerMenu } from '@/components/agent/AgentLaunchPickerMenu'
 import { AgentInstallOffers } from '@/components/agent/AgentInstallOffers'
 import {
@@ -79,6 +81,25 @@ function QuickLaunchAgentMenuItemsInner(props: QuickLaunchAgentMenuItemsProps): 
   const detectionTarget = useAgentDetectionTargetForWorktree(props.worktreeId)
   const model = useNewTabAgentMenuRows(props.worktreeId, true, detectionTarget)
   const runLaunch = useTabAgentMenuLaunch(props)
+  if (isLocalMacDesktop() && detectionTarget?.kind === 'local') {
+    return (
+      <>
+        <NamedCodexMenu
+          worktreeId={props.worktreeId}
+          groupId={props.groupId}
+          disabled={props.disabled}
+          prompt={props.prompt}
+          promptDelivery={props.promptDelivery}
+          canSendPrompt={props.canSendPrompt}
+          onPromptDelivered={props.onPromptDelivered}
+          onPromptHandedOff={props.onPromptHandedOff}
+          onFocusTerminal={props.onFocusTerminal}
+          launchSource={props.launchSource}
+        />
+        <OpenAgentSettingsMenuItem />
+      </>
+    )
+  }
   return <ProjectedAgentMenuItems {...props} model={model} runLaunch={runLaunch} />
 }
 

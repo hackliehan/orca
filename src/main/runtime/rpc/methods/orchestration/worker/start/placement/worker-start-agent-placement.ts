@@ -1,3 +1,4 @@
+import type { AgentProfileBinding } from '../../../../../../../../shared/agent-launch/contracts/named-agent-profile'
 import type { RuntimeTerminalCreate } from '../../../../../../../../shared/terminal/runtime/runtime-terminal-create-contract'
 /** Use the shared executor for new workers; structured worktrees omit startup agent, then resolve host support before chat creation.
  * Keep worker lineage/effects and background presentation in factories; caller passes the pre-decided mode.
@@ -62,6 +63,7 @@ type WorkerAgentPlacementArgs = {
   /** Decided before the dispatch record; for an existing worktree, already settled on its host. */
   mode: WorkerStartModeReceipt
   parentPermission: CoordinatorChatPermission | undefined
+  profileBinding?: AgentProfileBinding
   agent: TuiAgent | undefined
   launch: {
     preferences: AgentLaunchPreferences | undefined
@@ -161,6 +163,7 @@ async function launchWorkerAgent(
         ...(args.launch.preferences ? { sessionOptions: args.launch.preferences } : {}),
         launchSource: 'orchestration'
       },
+      namedAgentWrapper: Boolean(args.profileBinding),
       decidedMode: args.mode,
       vocabulary: WORKER_START_VOCABULARY,
       onStage: (stage) =>
@@ -192,7 +195,8 @@ async function launchWorkerAgent(
             params: args.params,
             agent,
             // The executor withholds the startup agent exactly when the worker is to be a session.
-            withAgentTerminal: startupAgent !== undefined,
+            // Bound terminals need the same verified launch path as existing worktrees.
+            withAgentTerminal: startupAgent !== undefined && !args.profileBinding,
             promisedAgentChat,
             onWorkspaceCreated,
             ...(args.launch.preferences ? { launchPreferences: args.launch.preferences } : {}),
@@ -202,7 +206,7 @@ async function launchWorkerAgent(
           })
           return {
             worktreeId: created.worktree.id,
-            startupTerminalHandle: created.terminalHandle,
+            startupTerminalHandle: args.profileBinding ? undefined : created.terminalHandle,
             startupTerminalCreation: created.terminalCreation
           }
         }

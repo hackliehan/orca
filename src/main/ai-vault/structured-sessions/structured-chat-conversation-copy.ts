@@ -41,7 +41,7 @@ export async function copyStructuredChatRecordConversation(
     throw new Error('This chat cannot be copied to a new CLI.')
   }
   record = host.deps.store.requireWritableRecord(record.sessionId)
-  if (!copy || !isAiVaultAgent(record.provider)) {
+  if (record.agentProfile || record.codexProfile || !copy || !isAiVaultAgent(record.provider)) {
     throw new Error('This chat cannot be copied to a new CLI.')
   }
   const forkedSession = await copy.call(host.deps.adapter, {

@@ -37,6 +37,7 @@ export function createLocalWorkerStartDispatch(
     resolvedWorktreeId,
     repoSelector,
     agent,
+    profileId,
     launchReceipt
   }: {
     params: WorkerStartInput
@@ -45,6 +46,7 @@ export function createLocalWorkerStartDispatch(
     mode: WorkerStartModeReceipt
     resolvedWorktreeId: string | undefined
     repoSelector: string | undefined
+    profileId?: string
     agent: TuiAgent | undefined
     launchReceipt: OrchestrationWorkerLaunchReceipt
   }
@@ -93,7 +95,7 @@ export function createLocalWorkerStartDispatch(
     repo: repoSelector ?? params.repo ?? null,
     baseBranch: params.baseBranch ?? null,
     terminal: params.terminal ?? null,
-    agent: agent ?? null,
+    agent: profileId ? `profile:${profileId}` : (agent ?? null),
     // Mail from a reuse start that never binds still names the agent already running there.
     launch: params.terminal
       ? reusedWorkerLaunchReceipt(

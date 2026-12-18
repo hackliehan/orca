@@ -1,3 +1,4 @@
+import type { AgentProfileBinding } from '../../../../shared/agent-launch/contracts/named-agent-profile'
 import {
   agentSessionRefusalError,
   isAgentSessionRefusalError
@@ -31,6 +32,7 @@ import {
 } from './structured-agent-session-adoption-transcript'
 
 export type StructuredAgentSessionCreateIntentInput = {
+  profileBinding?: AgentProfileBinding
   envelope: { sessionId: string; clientOperationId: string }
   worktree: string
   agent: StructuredAgentId

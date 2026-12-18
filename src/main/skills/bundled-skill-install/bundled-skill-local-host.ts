@@ -14,6 +14,7 @@ import {
 } from '../providers/skill-provider-runtime-roots'
 import type { BundledSkillServiceInput } from './bundled-skill-installation'
 import type { BundledSkillTargetRequest } from './bundled-skill-targets'
+import { orchestrationProfileRoots } from './orchestration-profile-roots'
 
 export type BundledSkillSelection = {
   names?: readonly string[]
@@ -34,13 +35,29 @@ export async function localBundledSkillInput(options: {
   selection: BundledSkillSelection
 }): Promise<BundledSkillServiceInput> {
   const { destination, selection } = options
-  const agents = options.agents ?? [
-    ...new Set([
-      ...(await detectInstalledAgentsWithShellPathHydration()).filter(isSkillInstallProviderId),
-      ...(options.includeAgent ? [options.includeAgent] : [])
-    ])
-  ]
+  const profiles =
+    process.platform === 'darwin' &&
+    destination.scope === 'global' &&
+    !options.agents &&
+    !options.includeAgent &&
+    selection.names?.length === 1 &&
+    selection.names[0] === 'orchestration'
+      ? await orchestrationProfileRoots(options.userDataPath, destination.homeDirectory)
+      : undefined
+  const agents =
+    options.agents ??
+    (profiles !== undefined
+      ? []
+      : [
+          ...new Set([
+            ...(await detectInstalledAgentsWithShellPathHydration()).filter(
+              isSkillInstallProviderId
+            ),
+            ...(options.includeAgent ? [options.includeAgent] : [])
+          ])
+        ])
   return {
+    ...(profiles?.length ? { profileRoots: profiles } : {}),
     destination,
     agents,
     providerRootOverrides:

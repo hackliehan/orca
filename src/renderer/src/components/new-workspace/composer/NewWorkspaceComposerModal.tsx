@@ -1,10 +1,9 @@
-import { dismissVisibleSparsePresetEditor } from '@/components/sparse/sparse-preset-draft'
-import { hasComposerModalUnsavedDraft, type ComposerModalData } from './composer-modal-data'
-import { toast } from 'sonner'
+import { useWorkspaceInstance, workspaceInstanceOptions } from './use-workspace-instance'
 import {
-  formatWorkspaceCreateError,
-  getWorkspaceCreateErrorToastMessage
-} from '@/lib/workspace/creation/workspace-create-error-format'
+  NewWorkspaceComposerDialogShell,
+  notifyWorkspaceLegacyPreparationFailure
+} from './NewWorkspaceComposerDialogShell'
+import { hasComposerModalUnsavedDraft, type ComposerModalData } from './composer-modal-data'
 import type {
   AgentPickerDraft,
   AgentPickerEntry
@@ -23,13 +22,7 @@ import {
   DirectWorkItemSetupDialog,
   HostedAddRepoDialog
 } from './composer-lazy-dialogs'
-import {
-  Dialog,
-  DialogContent,
-  DialogDescription,
-  DialogHeader,
-  DialogTitle
-} from '@/components/ui/dialog'
+import { DialogDescription, DialogHeader, DialogTitle } from '@/components/ui/dialog'
 import NewWorkspaceComposerCard from '@/components/new-workspace/composer/NewWorkspaceComposerCard'
 import { restoreAgentSettingsInvoker } from '@/components/agent/restore-agent-settings-invoker'
 import { useLatchedOpen } from '@/app-shell/root-surfaces/use-latched-open'
@@ -50,9 +43,7 @@ import { useAgentsOfferedForLaunch } from '@/lib/agent-session/launch/inventory/
 import { shouldAllowComposerEnterSubmitTarget } from '@/lib/workspace/creation/new-workspace-enter-guard'
 import { isScreenSubmitShortcut } from '@/lib/keyboard/screen-submit-shortcut'
 import type { TuiAgent } from '../../../../../shared/agent-launch/catalog/tui-agent'
-import { translate } from '@/i18n/i18n'
 import { useTranslate } from '@/i18n/use-translate'
-import { getWorkspaceComposerInitialFocusTarget } from '@/lib/workspace/creation/workspace-composer-initial-focus'
 import '@/components/sidebar/workspace-creation/folder/folder-workspace-source-repos'
 import { getFolderWorkspacePrimaryActionLabel } from '@/components/sidebar/workspace-creation/folder/folder-workspace-source-selection'
 import { useAgentMenuObservation } from '@/components/agent/launch-menu/use-new-tab-agent-menu-rows'
@@ -75,48 +66,16 @@ export default function NewWorkspaceComposerModal(): React.JSX.Element | null {
     )
   }
 
-  return <ComposerModalBody modalData={modalData ?? {}} onClose={appStoreActions.closeModal} />
-}
-
-function ComposerModalBody({
-  modalData,
-  onClose
-}: {
-  modalData: ComposerModalData
-  onClose: () => void
-}): React.JSX.Element {
-  const dialogRef = useRef<HTMLDivElement>(null)
-  const submitCancelledRef = useRef(false)
-  const handleDismiss = useCallback(() => {
-    submitCancelledRef.current = true
-    onClose()
-  }, [onClose])
-  const isSubmissionCancelled = useCallback(() => submitCancelledRef.current, [])
-
   return (
-    <Dialog open onOpenChange={(open) => !open && handleDismiss()}>
-      <DialogContent
-        ref={dialogRef}
-        className="flex max-h-[min(85vh,720px)] flex-col overflow-hidden sm:max-w-lg"
-        onEscapeKeyDown={(event) => {
-          if (dismissVisibleSparsePresetEditor(dialogRef.current)) {
-            event.preventDefault()
-          }
-        }}
-        onOpenAutoFocus={(event) => {
-          // Override Radix’s first-tabbable close button with the name/source field for immediate typing.
-          event.preventDefault()
-          const content = event.currentTarget as HTMLElement
-          getWorkspaceComposerInitialFocusTarget(content)?.focus({ preventScroll: true })
-        }}
-      >
+    <NewWorkspaceComposerDialogShell onClose={appStoreActions.closeModal}>
+      {(isSubmissionCancelled) => (
         <QuickTabBody
-          modalData={modalData}
-          onClose={onClose}
+          modalData={modalData ?? {}}
+          onClose={appStoreActions.closeModal}
           isSubmissionCancelled={isSubmissionCancelled}
         />
-      </DialogContent>
-    </Dialog>
+      )}
+    </NewWorkspaceComposerDialogShell>
   )
 }
 
@@ -217,8 +176,16 @@ function QuickTabBody({
       : undefined
   const quickAgentSurface = quickAgentPick.agent === quickAgent ? quickAgentPick.surface : undefined
   const launchSelection = observation.selectionFor(quickAgent, quickAgentSurface)
-  const createDisabled = formDisabled || !launchSelection.ready
-
+  const local = cardProps.agentRows?.detectionTarget?.kind === 'local'
+  const {
+    active: instancesOnly,
+    instancePicker,
+    instance,
+    launchPick,
+    instanceBlocked
+  } = useWorkspaceInstance(local, observation.contextKey)
+  const createDisabled =
+    formDisabled || (local && instanceBlocked) || (!instancesOnly && !launchSelection.ready)
   const handleQuickAgentChange = useCallback(
     (
       agent: TuiAgent | null,
@@ -236,41 +203,30 @@ function QuickTabBody({
     if (createDisabled) {
       return
     }
+    if (instance) {
+      await submitQuick(
+        null,
+        workspaceInstanceOptions(instance, cardProps.note, isSubmissionCancelled, launchPick)
+      )
+      return
+    }
+    if (instancesOnly) {
+      await submitQuick(null, { setupOnly: true })
+      return
+    }
     await submitQuick(quickAgent, {
       // Blank Terminal is the setup-only create: no agent, and no extra shell beside setup.
       setupOnly: quickAgent === null,
       launchChoice: launchSelection.choice,
-      onLegacyPreparationFailure: (error) => {
-        if (isSubmissionCancelled()) {
-          return
-        }
-        const snapshot = {
-          ...modalData,
-          prefilledName: cardProps.name,
-          initialRepoId: cardProps.repoId,
-          initialBaseBranch: cardProps.baseBranch,
-          initialWorkspaceTarget:
-            cardProps.selectedProjectId && cardProps.selectedRepoExecutionHostId
-              ? {
-                  projectId: cardProps.selectedProjectId,
-                  hostId: cardProps.selectedRepoExecutionHostId,
-                  projectHostSetupId: cardProps.selectedProjectHostSetupId ?? null
-                }
-              : modalData.initialWorkspaceTarget,
-          linkedWorkItem: cardProps.linkedWorkItem,
-          recovery: { ...quickAgentPick, agent: quickAgent, note: cardProps.note }
-        }
-        toast.error(getWorkspaceCreateErrorToastMessage(formatWorkspaceCreateError(error)), {
-          action: {
-            label: translate('auto.lib.composerCreateHandoff.reopen', 'Reopen'),
-            onClick: () => {
-              if (!isSubmissionCancelled() && useAppStore.getState().activeModal === 'none') {
-                useAppStore.getState().openModal('new-workspace-composer', snapshot)
-              }
-            }
-          }
-        })
-      },
+      onLegacyPreparationFailure: (error) =>
+        notifyWorkspaceLegacyPreparationFailure({
+          error,
+          isSubmissionCancelled,
+          modalData,
+          cardProps,
+          quickAgentPick,
+          quickAgent
+        }),
       ...quickWorkspacePickerInputs(
         pickerDraft,
         quickAgentPick.entry,
@@ -279,6 +235,9 @@ function QuickTabBody({
     })
   }, [
     createDisabled,
+    instancesOnly,
+    instance,
+    launchPick,
     quickAgent,
     launchSelection.choice,
     submitQuick,
@@ -361,6 +320,8 @@ function QuickTabBody({
         composerRef={composerRef}
         onComposerNodeChange={onComposerNodeChange}
         nameInputRef={nameInputRef}
+        instancePicker={instancePicker}
+        instanceSelected={instancesOnly}
         quickAgent={quickAgent}
         agentPickerDraft={pickerDraft}
         {...agentPreferences}

@@ -23,3 +23,26 @@ export function parseAgyModelListing(stdout: string): AgentSessionModelOption[] 
     currentModel: undefined
   })
 }
+
+/** Display seed for personal Google profiles without a saved listing. Never used for verification. */
+export function agyOfflineModels(): AgentSessionModelOption[] {
+  return parseAgyModelListing(
+    [
+      ...['Neon', 'Carbon', 'Hydrogen'].flatMap((name) =>
+        ['Low', 'Medium', 'High', ...(name === 'Carbon' ? [] : ['XHigh'])].map(
+          (level) =>
+            `gemini-4-${name.toLowerCase()}-${level.toLowerCase()}\tGemini 4 ${name} (${level})`
+        )
+      ),
+      'gemini-pro-orchestrator-neon\tOrchestrator (Neon)',
+      'gemini-pro-orchestrator\tOrchestrator (Carbon)',
+      'gemini-pro-orchestrator-argon\tOrchestrator (Argon)',
+      ...['Opus', 'Sonnet'].flatMap((name) =>
+        ['Low', 'Medium', 'High'].map(
+          (level) =>
+            `claude-${name.toLowerCase()}-5-5-${level.toLowerCase()}\tClaude ${name} 5.5 (${level})`
+        )
+      )
+    ].join('\n')
+  )
+}

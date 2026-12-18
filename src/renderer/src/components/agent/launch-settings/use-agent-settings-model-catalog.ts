@@ -3,6 +3,7 @@ import { useShallow } from '@/store/shallow'
 import type { AgentSessionModelCatalogResult } from '../../../../../shared/agent-session/agent-session-wire'
 import type { TuiAgent } from '../../../../../shared/agent-launch/catalog/tui-agent'
 import type { RuntimeClientTarget } from '../../../../../shared/remote-runtime/host-catalog/runtime-client-target'
+import type { AgentProfileBinding } from '../../../../../shared/agent-launch/contracts/named-agent-profile'
 import {
   HOST_MODEL_CATALOG_ACCOUNT_SETTINGS,
   withoutUnprovenNewLaunchDefault
@@ -49,9 +50,14 @@ function affectsHostModelCatalog(
 export function useAgentSettingsModelCatalog(
   agent: TuiAgent,
   target: RuntimeClientTarget | null,
-  selectedModel?: string
+  selectedModel?: string,
+  profileBinding?: AgentProfileBinding
 ): { catalog: AgentSessionModelCatalogResult | undefined; usesSeedModels: boolean } {
-  const key = target ? `${structuredAgentSessionHostKey(target)}\u0000${agent}` : null
+  const profileId = profileBinding?.profileId ?? null
+  const profileRevision = profileBinding?.bindingRevision ?? null
+  const profileHost = profileBinding?.executionHostId ?? null
+  const profileKey = profileId ? `\u0000${profileId}\u0000${profileRevision ?? ''}` : ''
+  const key = target ? `${structuredAgentSessionHostKey(target)}\u0000${agent}${profileKey}` : null
   // Same array until one changes: a new account or command lists different models.
   const accountSettings = useAppStoreFields(
     ['settings'],
@@ -112,8 +118,12 @@ export function useAgentSettingsModelCatalog(
     const initialModel = selectedModelRef.current
     // Like the launch picker, an agent with no structured chat lists through this machine's CLI;
     // a workspace-less read can't route that to another host, so other hosts keep the seed.
+    const stableBinding: AgentProfileBinding | undefined =
+      profileId && profileRevision !== null && profileHost
+        ? { executionHostId: profileHost, profileId, bindingRevision: profileRevision }
+        : undefined
     const cliRuntime =
-      isLocal && agentPickerListsCliModels({ agent })
+      isLocal && !stableBinding && agentPickerListsCliModels({ agent })
         ? resolveWorktreeModelDiscoveryRuntime(useAppStore.getState(), null)
         : null
     // Not recorded in the new-chat snapshot: an account answer there would drop newer workspace answers.
@@ -126,6 +136,7 @@ export function useAgentSettingsModelCatalog(
             'agentSession.modelCatalog',
             {
               agent,
+              ...(stableBinding ? { profileBinding: stableBinding } : {}),
               ...(initialModel ? { selectedModel: initialModel } : {}),
               ...(wait ? { waitForListing: true } : {})
             }
@@ -160,7 +171,18 @@ export function useAgentSettingsModelCatalog(
     return () => {
       stale = true
     }
-  }, [agent, key, environmentId, isLocal, accountSettings, generation, hostRevision])
+  }, [
+    agent,
+    key,
+    environmentId,
+    isLocal,
+    profileHost,
+    profileId,
+    profileRevision,
+    accountSettings,
+    generation,
+    hostRevision
+  ])
   const settled =
     answer?.key === key &&
     answer.accountSettings === accountSettings &&
@@ -184,13 +206,17 @@ export function useAgentSettingsModelCatalog(
       : isLocal
         ? { kind: 'local' }
         : null
+    const stableBinding: AgentProfileBinding | undefined =
+      profileId && profileRevision !== null && profileHost
+        ? { executionHostId: profileHost, profileId, bindingRevision: profileRevision }
+        : undefined
     if (
       !readTarget ||
       !key ||
       !demandedModel ||
       !settledCatalog ||
       !sourceControlActionAgentPicksModel(agent) ||
-      (isLocal && agentPickerListsCliModels({ agent }))
+      (isLocal && !stableBinding && agentPickerListsCliModels({ agent }))
     ) {
       return
     }
@@ -205,6 +231,7 @@ export function useAgentSettingsModelCatalog(
         'agentSession.modelCatalog',
         {
           agent,
+          ...(stableBinding ? { profileBinding: stableBinding } : {}),
           selectedModel: demandedModel,
           ...(wait ? { waitForListing: true } : {})
         }
@@ -238,6 +265,9 @@ export function useAgentSettingsModelCatalog(
     key,
     environmentId,
     isLocal,
+    profileHost,
+    profileId,
+    profileRevision,
     accountSettings,
     generation,
     hostRevision,

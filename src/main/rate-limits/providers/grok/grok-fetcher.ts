@@ -1,4 +1,4 @@
-import { getMainHttpClient } from '../../../network/http-client'
+import type { NetworkProxySettings } from '../../../../shared/network/network-proxy'
 import type {
   ProviderRateLimits,
   RateLimitWindow
@@ -6,6 +6,7 @@ import type {
 import { abortSignalWithTimeout } from '../../../lib/abort-signal-with-timeout'
 import { classifyThrownUsageRequestError } from '../usage-request-failure-kind'
 import {
+  fetchGrokBillingEndpoint,
   isGrokAccessTokenFresh,
   readGrokAuthSessionAsync,
   type GrokAuthReadResult,
@@ -162,12 +163,17 @@ type GrokBillingFetchOutcome =
 async function fetchBillingData(
   url: string,
   session: GrokAuthSession,
-  signal?: AbortSignal
+  signal?: AbortSignal,
+  networkProxySettings?: NetworkProxySettings
 ): Promise<GrokBillingFetchOutcome> {
-  const res = await getMainHttpClient().fetch(url, {
-    headers: grokRequestHeaders(session),
-    signal: abortSignalWithTimeout(signal, API_TIMEOUT_MS)
-  })
+  const res = await fetchGrokBillingEndpoint(
+    url,
+    {
+      headers: grokRequestHeaders(session),
+      signal: abortSignalWithTimeout(signal, API_TIMEOUT_MS)
+    },
+    networkProxySettings
+  )
   if (res.status === 401 || res.status === 403) {
     await res.body?.cancel().catch(() => undefined)
     return {
@@ -196,21 +202,31 @@ type GrokMonthlyFallbackOutcome =
 // Propagate request errors so stale monthly quota survives; only successful allowance-free responses mean unavailable.
 async function fetchMonthlyUsageFallback(
   session: GrokAuthSession,
-  signal?: AbortSignal
+  signal?: AbortSignal,
+  networkProxySettings?: NetworkProxySettings
 ): Promise<GrokMonthlyFallbackOutcome> {
-  const outcome = await fetchBillingData(BILLING_DEFAULT_URL, session, signal)
-  if (outcome.kind === 'result') {
-    return outcome
-  }
-  const config = outcome.data.config ?? outcome.data
-  return { kind: 'window', window: mapMonthlyUsage(config), config }
+  const outcome = await fetchBillingData(BILLING_DEFAULT_URL, session, signal, networkProxySettings)
+  return outcome.kind === 'result'
+    ? outcome
+    : {
+        kind: 'window',
+        window: mapMonthlyUsage(outcome.data.config ?? outcome.data),
+        config: outcome.data.config ?? outcome.data
+      }
+}
+
+export type FetchGrokRateLimitsOptions = GrokCliCommandOptions & {
+  authReadResult?: GrokAuthReadResult
+  authPath?: string
+  networkProxySettings?: NetworkProxySettings
+  disableCliRefresh?: boolean
 }
 
 // Grok CLI owns login/refresh; Orca only reads its session file.
 export async function fetchGrokRateLimits(
-  options: GrokCliCommandOptions & { authReadResult?: GrokAuthReadResult } = {}
+  options: FetchGrokRateLimitsOptions = {}
 ): Promise<ProviderRateLimits> {
-  const readResult = options.authReadResult ?? (await readGrokAuthSessionAsync())
+  const readResult = options.authReadResult ?? (await readGrokAuthSessionAsync(options.authPath))
   if (readResult.status === 'missing') {
     return result('unavailable', 'Not signed in to Grok — run grok login')
   }
@@ -233,14 +249,14 @@ export async function fetchGrokRateLimits(
       })
     }
   }
-  if (!isGrokAccessTokenFresh(session)) {
+  if (!options.disableCliRefresh && !isGrokAccessTokenFresh(session)) {
     // Ask Grok CLI to silently refresh its expired xAI token once before surfacing delegated-refresh guidance (#36679).
     const refreshedCli = await refreshGrokCliSession(session, options)
     if (options.signal?.aborted) {
       return result('error', 'Grok usage refresh was cancelled.', { source: 'cli' })
     }
     if (refreshedCli) {
-      const refreshed = await readGrokAuthSessionAsync()
+      const refreshed = await readGrokAuthSessionAsync(options.authPath)
       if (
         refreshed.status === 'ok' &&
         !refreshed.cursorIssued &&
@@ -260,7 +276,12 @@ export async function fetchGrokRateLimits(
   }
 
   try {
-    const outcome = await fetchBillingData(BILLING_CREDITS_URL, session, options.signal)
+    const outcome = await fetchBillingData(
+      BILLING_CREDITS_URL,
+      session,
+      options.signal,
+      options.networkProxySettings
+    )
     if (outcome.kind === 'result') {
       return outcome.result
     }
@@ -283,7 +304,11 @@ export async function fetchGrokRateLimits(
       return billingUsageResult({ monthly: creditsMonthly }, creditsTier, session)
     }
     // A percent-free credits view may still have monthly quota in the default view.
-    const fallback = await fetchMonthlyUsageFallback(session, options.signal)
+    const fallback = await fetchMonthlyUsageFallback(
+      session,
+      options.signal,
+      options.networkProxySettings
+    )
     if (fallback.kind === 'result') {
       return fallback.result
     }

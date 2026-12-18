@@ -1,3 +1,4 @@
+import { useNamedCodexProfiles } from '@/components/agent/use-named-codex-profiles'
 import { useLayoutEffect, useRef, useState } from 'react'
 import { AlertTriangle, RefreshCw } from 'lucide-react'
 import type { AgentCatalogEntry } from '@/lib/agent-catalog/agent-catalog'
@@ -19,6 +20,7 @@ export function AgentDetectionCatalog({
   detectionPending,
   detectionFailed,
   isRefreshing,
+  isLocalTarget,
   activeServerEnvironmentId,
   activeServerName,
   onRefresh,
@@ -29,22 +31,37 @@ export function AgentDetectionCatalog({
   detectionPending: boolean
   detectionFailed: boolean
   isRefreshing: boolean
+  isLocalTarget?: boolean
   activeServerEnvironmentId: string | null
   activeServerName: string | null
   onRefresh: () => void
   getRowProps: (agent: AgentCatalogEntry, isDetected: boolean) => AgentCatalogRowProps
 }): React.JSX.Element {
   const t = useTranslate()
+  const instances = useNamedCodexProfiles(
+    isLocalTarget ?? (!activeServerEnvironmentId && !activeServerName)
+  )
   const installedBody = useRef<HTMLDivElement>(null)
   const availableBody = useRef<HTMLDivElement>(null)
   const [hosts] = useState(() => new Map<TuiAgent, RowHost>())
   const [expandedByAgent, setExpandedByAgent] = useState<Partial<Record<TuiAgent, boolean>>>({})
+  const configured = new Set(instances.profiles?.map((p) => p.baseAgent))
+  const categories = [...detectedAgents, ...undetectedAgents]
   const sections = [
-    { agents: detectedAgents, installed: true },
-    { agents: undetectedAgents, installed: false }
+    {
+      agents: instances.active ? categories.filter((a) => configured.has(a.id)) : detectedAgents,
+      installed: true
+    },
+    {
+      agents: instances.active ? categories.filter((a) => !configured.has(a.id)) : undetectedAgents,
+      installed: false
+    }
   ]
   const rows = sections.flatMap(({ agents, installed }) =>
-    agents.map((agent) => ({ agent, row: getRowProps(agent, installed) }))
+    agents.map((agent) => ({
+      agent,
+      row: getRowProps(agent, instances.active ? detectedAgents.includes(agent) : installed)
+    }))
   )
   const arriving = rows.filter(({ agent }) => !Object.hasOwn(expandedByAgent, agent.id))
   if (arriving.length > 0) {
@@ -74,17 +91,20 @@ export function AgentDetectionCatalog({
   })
   return (
     <>
-      {detectedAgents.length === 0 && !detectionPending && !detectionFailed && (
-        <div className="flex items-center justify-between gap-3 rounded-md border border-dashed border-border/50 px-3 py-3 text-sm text-muted-foreground">
-          <span>
-            {t(
-              'auto.components.settings.AgentsPane.noAgentsDetected',
-              'No agents detected. If one is installed, the probe may have timed out.'
-            )}
-          </span>
-          <RefreshButton isRefreshing={isRefreshing} onRefresh={onRefresh} />
-        </div>
-      )}
+      {!instances.active &&
+        detectedAgents.length === 0 &&
+        !detectionPending &&
+        !detectionFailed && (
+          <div className="flex items-center justify-between gap-3 rounded-md border border-dashed border-border/50 px-3 py-3 text-sm text-muted-foreground">
+            <span>
+              {t(
+                'auto.components.settings.AgentsPane.noAgentsDetected',
+                'No agents detected. If one is installed, the probe may have timed out.'
+              )}
+            </span>
+            <RefreshButton isRefreshing={isRefreshing} onRefresh={onRefresh} />
+          </div>
+        )}
 
       <section
         data-agent-inventory-state={
@@ -100,7 +120,13 @@ export function AgentDetectionCatalog({
             bodyRef={installed ? installedBody : availableBody}
             className="has-[[data-settings-group-body]:empty]:hidden"
             title={
-              installed ? (
+              instances.active ? (
+                installed ? (
+                  t('profiles.configuredCategories', 'Configured categories')
+                ) : (
+                  t('profiles.otherCategories', 'Other categories')
+                )
+              ) : installed ? (
                 <span className="flex flex-wrap items-center gap-2">
                   {t('auto.components.settings.AgentsPane.02e0143be5', 'Installed')}
                   <SettingsBadge tone="accent">
@@ -159,6 +185,11 @@ export function AgentDetectionCatalog({
           <AgentCatalogRowHost
             key={agent.id}
             registry={hosts}
+            instances={
+              instances.active
+                ? (instances.profiles ?? []).filter((profile) => profile.baseAgent === agent.id)
+                : undefined
+            }
             row={{
               ...row,
               expanded: expandedByAgent[agent.id] ?? false,

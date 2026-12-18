@@ -1,3 +1,5 @@
+import { useAppStoreKey } from '@/store/use-app-store-keys'
+import { useTranslate } from '@/i18n/use-translate'
 import { useEffect, useReducer, useState } from 'react'
 import { toast } from 'sonner'
 import { translate } from '@/i18n/i18n'
@@ -228,4 +230,19 @@ export function useAccountsPaneRoster(scopeEnvironmentId: string | null) {
       reloadRoster()
     }
   }
+}
+
+export function useAccountHostLabels(scopeEnvironmentId: string | null) {
+  const runtimeEnvironments = useAppStoreKey('runtimeEnvironments')
+  const t = useTranslate()
+  const isRemoteAccountScope = scopeEnvironmentId !== null
+  // Keep real names separate so scope labels cannot interpolate prose fallbacks.
+  const remoteServerName = isRemoteAccountScope
+    ? (runtimeEnvironments.find((entry) => entry.id === scopeEnvironmentId)?.name ?? null)
+    : null
+  const remoteServerLabel = isRemoteAccountScope
+    ? (remoteServerName ??
+      t('auto.components.settings.AccountsPane.remoteServerFallback', 'the remote server'))
+    : null
+  return { remoteServerName, remoteServerLabel }
 }

@@ -76,6 +76,7 @@ export type PtySpawnHostEnv = {
 }
 
 type PtySpawnHostEnvArgs = {
+  namedCodexWrapper?: boolean
   launchAgent: TuiAgent | undefined
   command: string | undefined
   resumeProviderSession: AgentProviderSessionMetadata | undefined
@@ -130,8 +131,8 @@ export async function resolvePtySpawnHostEnv(args: PtySpawnHostEnvArgs): Promise
 }
 
 async function resolvePtySpawnHostEnvForAct(args: PtySpawnHostEnvArgs): Promise<PtySpawnHostEnv> {
-  const { deps, codexSelectionTarget: target } = args
-  const skipPrepCheck = shouldSkipCodexResumePrep(args)
+  const { deps, codexSelectionTarget: target, namedCodexWrapper: wrapper = false } = args
+  const skipPrepCheck = wrapper || shouldSkipCodexResumePrep(args)
   const skipResumePrep = skipPrepCheck instanceof Promise ? await skipPrepCheck : skipPrepCheck
   const codexResumePreparation = skipResumePrep
     ? null
@@ -148,22 +149,22 @@ async function resolvePtySpawnHostEnvForAct(args: PtySpawnHostEnvArgs): Promise<
     : deps.noCodexResumeLaunch(args.preAdopted ? undefined : args.command)
   // Time provenance/hook repair, auth selection and env assembly separately to attribute their different costs.
   args.mark?.('codex_resume')
-  const codexResumeHome = codexResumeLaunch.codexResumeHome
-  const launchCommand = codexResumeLaunch.command
+  const { codexResumeHome, command: launchCommand } = codexResumeLaunch
   const baseEnv = deps.stripSequencedStartupResumeArgv(args.env, codexResumeLaunch)
-  const launchesCodex = args.launchAgent === 'codex'
+  const launchesCodex = !wrapper && args.launchAgent === 'codex'
   const selectLaunchCodexHome = async (): Promise<string | null> =>
     (await deps.getSelectedCodexHomePath?.(target, baseEnv, { launchesCodex })) ?? null
-  let selectedCodexHomePath = !args.preAdopted
-    ? getCompatibleSelectedCodexHomePath(
-        target,
-        codexResumeHome
-          ? await deps.reconcileSharedRuntimeResumeHome(codexResumeHome, async () =>
-              getCompatibleSelectedCodexHomePath(target, await selectLaunchCodexHome())
-            )
-          : await selectLaunchCodexHome()
-      )
-    : null
+  let selectedCodexHomePath =
+    !wrapper && !args.preAdopted
+      ? getCompatibleSelectedCodexHomePath(
+          target,
+          codexResumeHome
+            ? await deps.reconcileSharedRuntimeResumeHome(codexResumeHome, async () =>
+                getCompatibleSelectedCodexHomePath(target, await selectLaunchCodexHome())
+              )
+            : await selectLaunchCodexHome()
+        )
+      : null
   if (!args.preAdopted && launchesCodex && !args.callerNamedSession) {
     const resolution = resolveCodexHomeAfterManagedAuthReadiness({
       selectedCodexHomePath,
@@ -201,7 +202,7 @@ async function resolvePtySpawnHostEnvForAct(args: PtySpawnHostEnvArgs): Promise<
   }
   args.mark?.('codex_home')
   const isWsl = shouldSkipCodexHomeEnvForWindowsShell(args.shellOverride, args.cwd)
-  const skipCodexHomeEnv = args.isDaemonHostSpawn && isWsl && !selectedCodexHomePath
+  const skipCodexHomeEnv = wrapper || (args.isDaemonHostSpawn && isWsl && !selectedCodexHomePath)
   const ptySettings = args.isDaemonHostSpawn ? deps.getSettings?.() : undefined
   const hostEnv: PtySpawnHostEnv = {
     codexResumeLaunch,
@@ -295,7 +296,7 @@ async function resolvePtySpawnHostEnvForAct(args: PtySpawnHostEnvArgs): Promise<
       claudeSubagentNavigationEnabled: ptySettings?.claudeSubagentNavigationEnabled,
       claudeSideloadRefused,
       disabledTuiAgents: ptySettings?.disabledTuiAgents,
-      networkProxySettings: ptySettings,
+      networkProxySettings: wrapper ? undefined : ptySettings,
       routeBrowserOpensToClient: deps.runtime?.shouldRelayTerminalBrowserOpens?.(),
       deferGitConfigGuardToDaemon:
         args.provider.supportsGitCredentialGuardHost?.(sessionId) === true

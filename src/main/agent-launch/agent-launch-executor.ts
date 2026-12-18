@@ -149,6 +149,7 @@ export async function openAgentLaunch(
     const settlement: AgentLaunchModeSettlement = {
       phase: intent.target.kind === 'existing' ? 'before-effects' : 'created-workspace',
       agent: intent.agent,
+      ...(execution.namedAgentWrapper ? { namedAgentWrapper: true } : {}),
       workspacePath: placed.workspacePath,
       cwd: intent.cwd
     }
@@ -231,14 +232,11 @@ async function resolveWorkspace(
     return { worktreeId, connectionId, workspacePath, startupTerminalHandle: undefined }
   }
   const workspaces = execution.workspaces
-  if (!workspaces) {
-    throw new Error('agent_launch_workspace_factory_required')
-  }
   execution.onStage?.('worktree_create')
   const createWorkspace =
     intent.target.kind === 'create-folder-workspace'
-      ? workspaces.createFolderWorkspace?.bind(workspaces)
-      : workspaces.createWorktree.bind(workspaces)
+      ? workspaces?.createFolderWorkspace?.bind(workspaces)
+      : workspaces?.createWorktree.bind(workspaces)
   if (!createWorkspace) {
     throw new Error('agent_launch_workspace_factory_required')
   }

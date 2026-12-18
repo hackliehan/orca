@@ -1,3 +1,4 @@
+import { resolveWorkerProfile } from './worker-agent-profile'
 import {
   prepareFederationConfiguredWorkerStart,
   resolveWorkerConfiguredAgentParams
@@ -30,6 +31,7 @@ export async function probeWorkerOpenCodeModelLaunchSupport(
 }
 
 export async function resolveLocalWorkerStartLaunch(args: {
+  owner?: boolean
   params: WorkerStartInput
   createsWorktree: boolean
   existingWorktree: string
@@ -39,8 +41,10 @@ export async function resolveLocalWorkerStartLaunch(args: {
   resolveTarget: () => Promise<{ repo?: string; worktree?: string }>
 }) {
   const { createsWorktree, existingWorktree, targetLabel, runtime, resolveTarget } = args
+  const profile = await resolveWorkerProfile(args.params.agent, args.owner === true)
+  const params = profile ? { ...args.params, agent: profile.agent } : args.params
   const launchParams = await refuseUnmatchedWorkerSelector(targetLabel, () =>
-    resolveWorkerConfiguredAgentParams(runtime, args.params, resolveTarget)
+    resolveWorkerConfiguredAgentParams(runtime, params, resolveTarget)
   )
   let openCodeModelLaunchSupported = false
   let probeDropWarning: string | undefined
@@ -80,7 +84,7 @@ export async function resolveLocalWorkerStartLaunch(args: {
     openCodeModelLaunchSupported
   })
   const warning = probeDropWarning ?? prepared.launch.warning
-  return { ...prepared, ...(warning ? { warning } : {}) }
+  return { ...prepared, profile, ...(warning ? { warning } : {}) }
 }
 
 export async function prepareFederationWorkerLaunchOnHost(

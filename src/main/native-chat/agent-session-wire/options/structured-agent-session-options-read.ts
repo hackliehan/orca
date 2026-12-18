@@ -16,12 +16,10 @@ import {
 import { structuredAgentSessionThreadGoalReport } from '../operations/structured-agent-session-thread-goal'
 // Saved choices, catalog defaults and actual execution reports remain separate facts.
 
-import type {
-  AgentSessionOptionsResult,
-  AgentSessionAcceptedInputSources
-} from '../../../../shared/agent-session/options/protocol/agent-session-options-result'
+import type { AgentSessionOptionsResult } from '../../../../shared/agent-session/options/protocol/agent-session-options-result'
 import { journalOpenReadRefusal } from '../../agent-session-journal/replay/journal-open-failure'
 import {
+  acceptedOptionSources,
   confirmedCurrentOptions,
   structuredAgentSessionCapabilityView,
   type StructuredAgentSessionLiveOptions,
@@ -206,47 +204,46 @@ export async function readStructuredAgentSessionOptions(
   const defaulted = (['model', 'effort'] as const).filter(
     (key) => saved[key] === undefined && defaultedBy(key)
   )
-  const acceptedInputSources: AgentSessionAcceptedInputSources = {}
-  for (const key of ['model', 'effort', 'fastMode', 'serviceTier', 'interactionMode'] as const) {
-    if (current[key] !== undefined && saved[key] !== undefined) {
-      acceptedInputSources[key] = 'saved'
-    }
-  }
-  if (saved.fastMode === undefined && selected.current.fastMode === false) {
-    acceptedInputSources.fastMode = 'policy'
-  }
+  const acceptedInputSources = acceptedOptionSources(current, saved, selected.current.fastMode)
   const confirmed = confirmedCurrentOptions(current, projected ?? options.current)
+  const profileScoped = Boolean(record?.agentProfile || record?.codexProfile)
   if (independent) {
     const { inventory, fallback, listedModelIds } = restingOptions
     if (saved.model === undefined && current.model && inventory.origin !== 'unknown') {
       current.model =
-        inventory.models.find(
-          (row) => row.id === current.model || row.resolvedModel === current.model
-        )?.id ?? current.model
+        inventory.models.find((r) => r.id === current.model || r.resolvedModel === current.model)
+          ?.id ?? current.model
     }
-    const { listedServiceTiers: _tiers, ...view } = structuredAgentSessionCapabilityView(
-      agent,
-      inventory,
-      current.model,
-      fallback,
-      live?.fastModeSupport?.supported === false &&
+    if (profileScoped && live && options.models.length > 0 && inventory.origin === 'unknown') {
+      options = {
+        ...options,
+        listedModelIds: options.listedModelIds ?? options.models.map((r) => r.id),
+        current
+      }
+    } else {
+      const restrictedFast =
+        live?.fastModeSupport?.supported === false &&
         live.fastModeSupport.reason !== 'model-not-supported'
-        ? live.fastModeSupport
-        : undefined
-    )
-    options = {
-      ...options,
-      ...view,
-      ...(inventory.origin === 'unknown' ? { modelsKnown: false } : {}),
-      listedModelIds,
-      current
+          ? live.fastModeSupport
+          : undefined
+      const { listedServiceTiers: _tiers, ...view } = structuredAgentSessionCapabilityView(
+        agent,
+        inventory,
+        current.model,
+        fallback,
+        restrictedFast
+      )
+      options = {
+        ...options,
+        ...view,
+        ...(inventory.origin === 'unknown' ? { modelsKnown: false } : {}),
+        listedModelIds,
+        current
+      }
     }
     const projected =
       live && (saved.serviceTier !== undefined || saved.fastMode !== undefined)
-        ? adapter.projectOptions?.(sessionId, {
-            ...saved,
-            ...(model ? { model } : {})
-          })
+        ? adapter.projectOptions?.(sessionId, { ...saved, ...(model ? { model } : {}) })
         : undefined
     if (projected?.options.serviceTier !== undefined) {
       current.serviceTier = projected.options.serviceTier
@@ -255,6 +252,7 @@ export async function readStructuredAgentSessionOptions(
   return {
     ...options,
     ...recovery,
+    ...(profileScoped ? { profileScoped: true as const } : {}),
     forkSupport:
       capabilities?.fork === 'checkpoint' ||
       capabilities?.fork === 'portable' ||

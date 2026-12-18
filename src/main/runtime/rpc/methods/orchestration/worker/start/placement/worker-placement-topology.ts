@@ -1,3 +1,5 @@
+import { withProfileTerminalStart } from '../../../../../../../agent-launch/named-agent-profile-store'
+import type { AgentProfileBinding } from '../../../../../../../../shared/agent-launch/contracts/named-agent-profile'
 import { OrchestrationError } from '../../../../../../orchestration/orchestration-error'
 import type { RuntimeTerminalCreate } from '../../../../../../../../shared/terminal/runtime/runtime-terminal-create-contract'
 import {
@@ -83,6 +85,7 @@ export function requireWorkerAuthority(runtime: OrcaRuntimeService, terminalHand
 export async function createExistingWorktreeWorkerTerminal(args: {
   runtime: OrcaRuntimeService
   worktreeId: string
+  profileBinding?: AgentProfileBinding
   agent: TuiAgent
   launchPreferences?: AgentLaunchPreferences
   startupPrompt?: string
@@ -101,19 +104,24 @@ export async function createExistingWorktreeWorkerTerminal(args: {
     )
   }
   const list = homeTabListOf(args.person, args.worktreeId, args.runtime.bots.list())
-  const terminal = await args.runtime.createTerminal(`id:${args.worktreeId}`, {
-    ...(list !== 'host' ? { holder: list } : {}),
-    // Resolve ids through agent config; cursor alone opens the desktop app, its CLI is cursor-agent.
-    startupAgent: args.agent,
-    launchSource: 'orchestration',
-    suppressStartupUpdatePrompt: true,
-    ...(args.startupPrompt ? { startupPrompt: args.startupPrompt } : {}),
-    ...(args.onStartupPromptCarry ? { onStartupPromptCarry: args.onStartupPromptCarry } : {}),
-    ...(args.launchPreferences ? { launchPreferences: args.launchPreferences } : {}),
-    title: `worker-${args.taskId}`,
-    // Worker creation is background work and must not pull the sidebar away.
-    surfaceOwner: false
-  })
+  const terminal = await withProfileTerminalStart(args.profileBinding, () =>
+    args.runtime.createTerminal(`id:${args.worktreeId}`, {
+      ...(list !== 'host' ? { holder: list } : {}),
+      // Resolve ids through agent config; cursor alone opens the desktop app, its CLI is cursor-agent.
+      startupAgent: args.agent,
+      ...(args.profileBinding
+        ? { profileBinding: args.profileBinding, requireFreshPane: true }
+        : {}),
+      launchSource: 'orchestration',
+      suppressStartupUpdatePrompt: true,
+      ...(args.startupPrompt ? { startupPrompt: args.startupPrompt } : {}),
+      ...(args.onStartupPromptCarry ? { onStartupPromptCarry: args.onStartupPromptCarry } : {}),
+      ...(args.launchPreferences ? { launchPreferences: args.launchPreferences } : {}),
+      title: `worker-${args.taskId}`,
+      // Worker creation is background work and must not pull the sidebar away.
+      surfaceOwner: false
+    })
+  )
   args.effects.push({
     kind: 'terminal',
     role: 'agent',
@@ -130,6 +138,7 @@ export async function createStructuredWorkerSessionForWorktree(args: {
   runtime: OrcaRuntimeService
   worktreeId: string
   agent: TuiAgent
+  profileBinding?: AgentProfileBinding
   dispatchId: string
   parentPermission: CoordinatorChatPermission | undefined
   /** `--model`/`--effort`, matching a new chat picked onto that model; without `--model`, overlays the new-chat seed. */
@@ -162,6 +171,7 @@ export async function createStructuredWorkerSessionForWorktree(args: {
     runtime: args.runtime,
     worktreeId: args.worktreeId,
     agent: args.agent,
+    profileBinding: args.profileBinding,
     dispatchId: args.dispatchId,
     person: args.person,
     ...(options ? { options } : {})
